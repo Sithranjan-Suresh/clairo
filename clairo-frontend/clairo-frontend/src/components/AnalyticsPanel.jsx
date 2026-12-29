@@ -36,7 +36,7 @@ function mapRows(rows, nameKey, countKey = "count") {
 function mapTrend(rows) {
   if (!Array.isArray(rows)) return [];
   return rows.map((r) => ({
-    name: r.month ?? r.period ?? r.label ?? "—",
+    name: r.month ?? r.period ?? r.label ?? "-",
     count: r.count ?? r.denial_count ?? r.denials ?? 0,
   }));
 }
@@ -108,7 +108,7 @@ export default function AnalyticsPanel() {
       <SectionHeader
         icon="📊"
         title="Denial Analytics"
-        subtitle="Practice-level denial trends and payer benchmarks"
+        subtitle="Your denials by payer, type, procedure and month"
       />
 
       <div className="btn-row">
@@ -156,25 +156,6 @@ export default function AnalyticsPanel() {
             <div className="analytics-stat">
               <span className="stat-num">{summary.total_denied_revenue ?? "N/A"}</span>
               <span className="stat-label">Total Denied Revenue</span>
-            </div>
-          </div>
-
-          <div className="analytics-stats">
-            <div className="analytics-stat">
-              <span className="stat-num">{summary.practice_denial_rate ?? "N/A"}</span>
-              <span className="stat-label">Practice Denial Rate</span>
-            </div>
-            <div className="analytics-stat">
-              <span className="stat-num">{summary.industry_denial_rate ?? "N/A"}</span>
-              <span className="stat-label">Industry Avg</span>
-            </div>
-            <div className="analytics-stat">
-              <span className="stat-num">{summary.benchmark_gap ?? "N/A"}</span>
-              <span className="stat-label">Benchmark Gap</span>
-            </div>
-            <div className="analytics-stat">
-              <span className="stat-num">{summary.excess_annual_loss ?? "N/A"}</span>
-              <span className="stat-label">Est. Excess Loss</span>
             </div>
           </div>
 
@@ -256,7 +237,7 @@ export default function AnalyticsPanel() {
             </div>
           ) : (
             <p className="analytics-empty-hint">
-              Seed demo data to populate payer, classification, CPT, and trend charts.
+              No claims yet. Upload a denial and the charts will fill in.
             </p>
           )}
         </>

@@ -23,11 +23,11 @@ logger = logging.getLogger(__name__)
 
 if not GROQ_API_KEY:
     logger.critical(
-        "GROQ_API_KEY is not set — every extraction, classification, risk, "
+        "GROQ_API_KEY is not set, so every extraction, classification, risk, "
         "appeal, and voice endpoint will fail. Set it before serving traffic."
     )
 
-MAX_JSON_BODY_BYTES = 2 * 1024 * 1024  # 2 MB — generous for JSON payloads
+MAX_JSON_BODY_BYTES = 2 * 1024 * 1024  # 2 MB, more than any JSON request here needs
 
 
 @asynccontextmanager
@@ -109,7 +109,7 @@ app.add_middleware(
     allow_origins=_default_origins + _extra_origins,
     # Preview-hosting subdomains. Safe alongside a broad regex because
     # allow_credentials is False: auth is a Bearer header, never a cookie.
-    allow_origin_regex=r"https://.*\.(vercel|netlify|onrender|railway)\.app",
+    allow_origin_regex=r"https://[a-z0-9-]+\.(vercel\.app|netlify\.app|onrender\.com|up\.railway\.app)",
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],

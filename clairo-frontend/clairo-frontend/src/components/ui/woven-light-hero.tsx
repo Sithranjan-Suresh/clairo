@@ -6,12 +6,8 @@ import { ParticleWave } from "@/components/ui/particle-wave";
 
 const BRAND_TEXT = "#CBD5E1";
 
-const SUBHEADLINE_PHRASES = [
-  "Autonomous AI agent orchestration",
-  "for healthcare insurance denials.",
-  "Built on InsForge's agent-native cloud database",
-  "with Groq LLMs.",
-];
+const SUBHEADLINE =
+  "Upload an insurance denial letter. CLAIRO pulls out the claim details, finds the insurer's policy, and drafts an appeal that cites it.";
 
 export interface WovenLightHeroProps {
   onExplore?: () => void;
@@ -31,14 +27,6 @@ export function WovenLightHero({ onExplore }: WovenLightHeroProps) {
     <div className="relative flex h-screen w-full flex-col overflow-hidden bg-black">
       <div className="absolute inset-0 z-0">
         <ParticleWave className="h-full w-full" />
-      </div>
-
-      <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2">
-        <div className="font-ui inline-flex items-center rounded-full border border-white/10 bg-white/0 px-3 py-1 backdrop-blur-sm">
-          <span className="text-[11px] font-medium tracking-[0.18em] text-slate-300/70">
-            INSFORGE HACKATHON SUBMISSION
-          </span>
-        </div>
       </div>
 
       <HeroNav />
@@ -66,12 +54,7 @@ export function WovenLightHero({ onExplore }: WovenLightHeroProps) {
             className="relative flex w-full flex-col items-center rounded-3xl bg-[radial-gradient(circle,_rgba(0,0,0,0.75)_0%,_transparent_75%)] px-2 py-2"
           >
             <p className="font-body mx-auto max-w-2xl text-base font-normal leading-relaxed text-slate-300 md:text-lg">
-              {SUBHEADLINE_PHRASES.map((phrase, index) => (
-                <span key={phrase} className="inline-block">
-                  {phrase}
-                  {index < SUBHEADLINE_PHRASES.length - 1 ? " " : ""}
-                </span>
-              ))}
+              {SUBHEADLINE}
             </p>
           </div>
 
@@ -95,9 +78,9 @@ export function WovenLightHero({ onExplore }: WovenLightHeroProps) {
               <div className="mt-2 flex w-full max-w-4xl flex-wrap items-center justify-center rounded-full border border-white/10 bg-black/40 px-4 py-2 text-center backdrop-blur-sm">
                 <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
                   {[
-                    "⚡ InsForge Persistent DB",
-                    "📄 RAG PDF Extraction",
-                    "🤖 7 MCP Agent Tools",
+                    "PostgreSQL on InsForge",
+                    "Searches 22 payer policies",
+                    "7 MCP tools",
                   ].map((label, idx) => (
                     <div
                       key={label}

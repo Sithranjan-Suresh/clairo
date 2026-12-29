@@ -72,7 +72,7 @@ def client_ip(request: Request) -> str:
     so trust the first X-Forwarded-For hop (the platform sets it)."""
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        return forwarded.split(",")[0].strip()[:64]
     return request.client.host if request.client else "unknown"
 
 
@@ -81,7 +81,8 @@ def install_observability(app: FastAPI) -> None:
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
-        rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:16]
+        # Capped at the audit_logs column width: Postgres rejects longer values.
+        rid = (request.headers.get("x-request-id") or "")[:64] or uuid.uuid4().hex[:16]
         token = request_id_var.set(rid)
         start = time.perf_counter()
         status_code = 500

@@ -31,7 +31,7 @@ export default function ClairoAISection({
               Claim Intake
             </h1>
             <p className="claim-intake__subtitle font-body">
-              Upload a denial, review extracted fields, and prepare your appeal workflow.
+              Upload a denial letter, check the details CLΔIRO found, then draft an appeal.
             </p>
           </header>
 

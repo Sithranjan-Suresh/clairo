@@ -11,11 +11,11 @@ RUN pip install -r requirements.txt
 
 COPY . .
 
-# Build the ChromaDB policy index into the image — it isn't committed to the
-# repo (regenerable binary artifact). Embeddings only: no GROQ_API_KEY needed.
-RUN python run_ingest.py
+# Build the policy search index into the image, along with the embedding model it
+# downloads. Neither is committed to the repo. This step doesn't need GROQ_API_KEY.
+RUN python run_ingest.py && rm -f embedding_model/onnx.tar.gz
 
-# Run unprivileged; uploads/ is the only path the app writes to at runtime.
+# Run unprivileged; app/uploads is the only folder it writes files to.
 RUN useradd --create-home --uid 1001 clairo \
     && mkdir -p /app/app/uploads \
     && chown -R clairo:clairo /app/app/uploads /app/chroma_db

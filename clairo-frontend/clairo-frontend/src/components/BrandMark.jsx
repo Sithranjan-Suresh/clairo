@@ -1,6 +1,6 @@
 import ClairoLogo from "./ClairoLogo";
 
-/** User-visible brand label — internal ids/routes stay unchanged. */
+/** The brand name shown to users. Internal ids and routes use plain "Clairo". */
 export const BRAND_NAME = "CLΔIRO";
 
 export function BrandMark({ className = "", logoClassName = "" }) {

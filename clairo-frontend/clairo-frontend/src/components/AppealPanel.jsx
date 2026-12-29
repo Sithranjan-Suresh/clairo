@@ -14,7 +14,7 @@ function PolicyCitationCard({ result, index, payerName }) {
   const documentName = result.document_name ?? result.source ?? result.document ?? "Unknown document";
   const section = result.section_number ?? result.section ?? result.chunk_index ?? index + 1;
   const page = result.page_number ?? result.page ?? null;
-  const cardPayer = result.payer ?? payerName ?? "—";
+  const cardPayer = result.payer ?? payerName ?? "-";
 
   return (
     <article className="policy-card policy-card--evidence">
@@ -37,7 +37,7 @@ function PolicyCitationCard({ result, index, payerName }) {
         </div>
         <div className="policy-meta-item">
           <span className="policy-meta-item__label">Page</span>
-          <span className="policy-meta-item__value">{page ?? "—"}</span>
+          <span className="policy-meta-item__value">{page ?? "-"}</span>
         </div>
       </div>
       {result.score != null && (
@@ -96,8 +96,8 @@ function CoverageEvidenceBlock({ uploadResult, onPolicyRetrieved }) {
     <div className="appeal-coverage-block" data-testid="coverage-evidence-section">
       <SectionHeader
         icon="📚"
-        title="Coverage of Evidence"
-        subtitle="Policy citations and payer documentation supporting the generated appeal."
+        title="Coverage evidence"
+        subtitle="Policy passages that support this appeal"
       />
 
       <ErrorBox message={error} />
@@ -199,7 +199,7 @@ export default function AppealPanel({
       const result = await generateAppeal(
         uploadResult.structured_claim,
         uploadResult.classification,
-        uploadResult.claim_id ?? null,
+        uploadResult.read_only ? null : uploadResult.claim_id ?? null,
       );
 
       let nextViability = null;
@@ -313,7 +313,7 @@ export default function AppealPanel({
         <SectionHeader
           icon="⚖"
           title="Generate Appeal Letter"
-          subtitle="Generate a citation-backed appeal grounded in payer policy"
+          subtitle="Drafts a letter from the claim details and matching policy passages. Review it before sending."
         />
 
         <div className="btn-row appeal-actions">
@@ -381,13 +381,13 @@ export default function AppealPanel({
 
       {generateSuccess && (
         <p className="appeal-status appeal-status--success" role="status">
-          Appeal letter generated successfully. You can review, edit, or export below.
+          Your draft is ready. Review it, edit it if needed, then export it.
         </p>
       )}
 
       {exportSuccess && (
         <p className="appeal-status appeal-status--success" role="status">
-          Export completed. Workflow is fully complete.
+          PDF exported.
         </p>
       )}
 
@@ -407,23 +407,23 @@ export default function AppealPanel({
             {viability && (
               <>
                 <div className="field-row">
-                  <span className="field-label">Viability Rating</span>
+                  <span className="field-label">Appeal Strength</span>
                   <span
-                    className={`field-value tag viability-${(viability.viability ?? "").toLowerCase()}`}
+                    className={`field-value tag viability-${(viability.appeal_strength ?? "").toLowerCase()}`}
                   >
-                    {viability.viability ?? "N/A"}
+                    {viability.appeal_strength ?? "N/A"}
                   </span>
                 </div>
-                {viability.recovery_probability && (
+                {viability.appeal_strength_score != null && (
                   <div className="field-row">
-                    <span className="field-label">Recovery Probability</span>
-                    <span className="field-value">{viability.recovery_probability}</span>
+                    <span className="field-label">Strength Score</span>
+                    <ConfidenceMeter score={viability.appeal_strength_score} />
                   </div>
                 )}
-                {viability.viability_score != null && (
+                {viability.appeal_strength_rationale && (
                   <div className="field-row">
-                    <span className="field-label">Viability Score</span>
-                    <ConfidenceMeter score={viability.viability_score} />
+                    <span className="field-label">Why</span>
+                    <span className="field-value">{viability.appeal_strength_rationale}</span>
                   </div>
                 )}
               </>

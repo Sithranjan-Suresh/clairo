@@ -18,9 +18,11 @@ DEFAULT_CATEGORY = "documentation_gap"
 
 
 def classify_denial(structured_claim: dict) -> str:
-    """Classify a denial into one of ALLOWED_CATEGORIES. Always returns a
-    value from that set — never raw, unvalidated LLM output — since
-    downstream logic (e.g. appeal viability scoring) matches on it exactly."""
+    """Classify a denial into one of ALLOWED_CATEGORIES.
+
+    Anything else the model returns becomes DEFAULT_CATEGORY, because later
+    steps such as viability scoring compare against these exact values.
+    """
 
     prompt = f"""
 You are a medical insurance denial classification engine.
@@ -54,7 +56,7 @@ CLAIM:
             ],
             temperature=0
         )
-        raw = response.choices[0].message.content.strip()
+        raw = (response.choices[0].message.content or "").strip()
     except Exception:
         logger.exception("classify_denial: Groq call failed, using default category")
         return DEFAULT_CATEGORY

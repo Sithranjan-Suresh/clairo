@@ -60,7 +60,7 @@ export default function ClaimOverviewHero({ uploadResult }) {
         </div>
         <div className="claim-hero__stat">
           <span className="claim-hero__stat-label">Risk Level</span>
-          <Badge level={uploadResult.risk_level ?? "—"} />
+          <Badge level={uploadResult.risk_level ?? "-"} />
         </div>
         <div className="claim-hero__stat">
           <span className="claim-hero__stat-label">Appeal Confidence</span>

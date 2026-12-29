@@ -1,6 +1,4 @@
-import json
 import logging
-import re
 from typing import List, Optional, Union
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
@@ -9,6 +7,8 @@ from pydantic import BaseModel
 from app.limiter import limiter
 from app.rag.retriever import retrieve_policy
 from app.services.groq_services import CHAT_MODEL, client
+from app.services.llm_json import parse_json_object as safe_json_parse
+from app.services.llm_json import to_percent
 from app.services.prior_auth_document_service import (
     build_documents_context,
     build_policy_context,
@@ -27,26 +27,6 @@ class PriorAuthRequest(BaseModel):
     cpt_codes: List[str]
     clinical_notes: str
     diagnosis_codes: List[str] = []
-
-
-def safe_json_parse(text: str):
-    text = text.strip()
-    text = re.sub(r"```json", "", text)
-    text = re.sub(r"```", "", text)
-    try:
-        return json.loads(text)
-    except Exception:
-        return None
-
-
-def clamp_confidence(value) -> int:
-    try:
-        num = float(value)
-        if 0 < num <= 1:
-            num *= 100
-        return int(min(100, max(0, round(num))))
-    except (TypeError, ValueError):
-        return 0
 
 
 def normalize_pa_required(value):
@@ -90,7 +70,7 @@ def normalize_packet_result(result: dict, payer: str, cpt_codes: List[str]) -> d
     normalized = fallback_pa_packet(payer, cpt_codes)
     normalized.update(result)
     normalized["pa_required"] = normalize_pa_required(result.get("pa_required"))
-    normalized["confidence"] = clamp_confidence(result.get("confidence", 0))
+    normalized["confidence"] = to_percent(result.get("confidence"))
 
     for key in (
         "policy_requirements",
@@ -177,12 +157,13 @@ PA_PACKET_JSON_SCHEMA = """
 """
 
 
-async def _build_prior_auth_packet(
+def _build_prior_auth_packet(
     payer: str,
     cpt_list: List[str],
     dx_list: List[str],
     notes: str,
     upload_files: List[UploadFile],
+    procedure_name: str = "",
 ):
     logger.info(
         "Prior auth packet request: payer=%s cpt=%s diagnosis=%s files=%d notes_len=%d",
@@ -201,7 +182,7 @@ async def _build_prior_auth_packet(
             detail="Please upload at least one clinical document or enter clinical notes.",
         )
 
-    documents, warnings = await process_uploaded_documents(upload_files)
+    documents, warnings = process_uploaded_documents(upload_files)
     documents_context = build_documents_context(documents) if documents else ""
 
     if not documents and not notes:
@@ -227,9 +208,9 @@ async def _build_prior_auth_packet(
             cpt=cpt_primary,
             denial_reason="prior authorization requirements precertification criteria",
         )
-    except Exception as exc:
+    except Exception:
         logger.exception("Prior auth policy retrieval failed")
-        warnings.append(f"Policy retrieval failed: {exc}")
+        warnings.append("Payer policy search is temporarily unavailable, so no policy was checked.")
         retrieved = []
 
     policy_text, policy_source = build_policy_context(retrieved)
@@ -242,6 +223,7 @@ STRICT RULES:
 - Do NOT invent patient history, diagnoses, treatments, dates, outcomes, or policy criteria.
 - If information is missing, mark requirements as "missing" or "unclear".
 - Use readable document names only (never raw file paths like app/data/policies/...).
+- Write in plain sentences. Do not use em dashes.
 - Output valid JSON only. No markdown. No preamble.
 
 STATUS VALUES for policy_requirements:
@@ -254,6 +236,7 @@ Return JSON matching this schema:
 
 PAYER: {payer}
 CPT CODES: {", ".join(cpt_list)}
+REQUESTED SERVICE: {procedure_name or "Not provided"}
 DIAGNOSIS CODES: {", ".join(dx_list) if dx_list else "Not provided"}
 
 ADDITIONAL CLINICAL CONTEXT:
@@ -334,7 +317,7 @@ RETRIEVED PAYER POLICY EVIDENCE:
 
 @router.post("/prior-auth-check")
 @limiter.limit("10/minute")
-async def prior_auth_check(request: Request, payload: PriorAuthRequest):
+def prior_auth_check(request: Request, payload: PriorAuthRequest):
     if not payload.payer.strip():
         raise HTTPException(status_code=400, detail="Payer is required.")
     if not payload.cpt_codes:
@@ -357,7 +340,7 @@ async def prior_auth_check(request: Request, payload: PriorAuthRequest):
         logger.exception("Prior auth policy retrieval failed")
         raise HTTPException(
             status_code=500,
-            detail=f"Policy retrieval failed: {exc}",
+            detail="Payer policy search is temporarily unavailable.",
         ) from exc
 
     policy_text = "\n\n".join(
@@ -378,12 +361,13 @@ STRICT RULES:
 - Only cite criteria EXPLICITLY stated in the RETRIEVED POLICY EVIDENCE below
 - Only cite clinical facts EXPLICITLY stated in the CLINICAL NOTES below
 - Never invent, infer, or extrapolate any clinical detail or policy requirement
-- If a specific policy criterion cannot be found in the evidence, write: "Policy not retrieved — verify manually"
+- If a specific policy criterion cannot be found in the evidence, write: "Policy not retrieved, verify manually"
+- Do not use em dashes
 
 TASK:
 1. Identify whether prior authorization is required for CPT {", ".join(payload.cpt_codes)} under this payer's policy
 2. List each specific PA criterion from the policy as its own requirement object
-3. For each criterion, check whether the clinical notes satisfy it — quote the supporting text if present
+3. For each criterion, check whether the clinical notes satisfy it, and quote the supporting text if present
 4. Flag any criterion the notes do NOT address as missing
 5. Assign urgency based on how many criteria are unmet: high (2+), medium (1), low (0)
 
@@ -417,10 +401,8 @@ RETRIEVED POLICY EVIDENCE:
 {policy_text}
 """
 
-    # Degrade to a fallback packet on LLM failure rather than hard-failing
-    # the request — every sibling AI-backed endpoint in this app does the
-    # same (risk scoring, appeal generation, document-based PA check) so
-    # a transient/model-config Groq issue doesn't 502 only this one route.
+    # If the model call fails, return a packet that says so instead of an error.
+    # Risk scoring, appeals and the document-based check do the same.
     try:
         response = client.chat.completions.create(
             model=CHAT_MODEL,
@@ -436,13 +418,13 @@ RETRIEVED POLICY EVIDENCE:
             "pa_required": "unknown",
             "urgency": "medium",
             "recommendation": (
-                "AI review is temporarily unavailable — please verify prior "
+                "AI review is temporarily unavailable. Please verify prior "
                 "authorization requirements manually before submitting."
             ),
         }
 
     packet = {
-        "pa_required": normalize_pa_required(result.get("pa_required", True)),
+        "pa_required": normalize_pa_required(result.get("pa_required")),
         "urgency": result.get("urgency", "medium"),
         "policy_requirements": result.get("policy_requirements", []),
         "documentation_present": result.get("documentation_present", []),
@@ -470,12 +452,13 @@ RETRIEVED POLICY EVIDENCE:
 
 @router.post("/prior-auth-check-documents")
 @limiter.limit("5/minute")
-async def prior_auth_check_documents(
+def prior_auth_check_documents(
     request: Request,
     payer: str = Form(...),
     cpt_codes: str = Form(...),
     diagnosis_codes: str = Form(""),
     clinical_notes: str = Form(""),
+    procedure_name: str = Form("", max_length=300),
     files: List[UploadFile] = File(default=[]),
 ):
     notes = (clinical_notes or "").strip()
@@ -495,12 +478,13 @@ async def prior_auth_check_documents(
         raise HTTPException(status_code=400, detail="At least one CPT code is required.")
 
     try:
-        return await _build_prior_auth_packet(
+        return _build_prior_auth_packet(
             payer.strip(),
             cpt_list,
             dx_list,
             notes,
             upload_files,
+            procedure_name.strip(),
         )
     except HTTPException:
         raise
@@ -508,5 +492,5 @@ async def prior_auth_check_documents(
         logger.exception("Prior auth packet generation failed")
         raise HTTPException(
             status_code=500,
-            detail=f"Prior authorization packet generation failed: {exc}",
+            detail="Prior authorization packet generation failed. Please try again.",
         ) from exc

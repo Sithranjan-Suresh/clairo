@@ -1,8 +1,8 @@
 from app.rag.ingest import ingest_policy
 from app.rag import vectorstore
 
-# Re-running this script re-embeds every policy PDF from scratch, so reset
-# the collection first — otherwise each run doubles up every chunk.
+# Re-running this script re-embeds every policy PDF from scratch, so clear
+# the collection first or each run would add a second copy of every chunk.
 vectorstore.client.delete_collection("payer_policies")
 vectorstore.collection = vectorstore.client.get_or_create_collection("payer_policies")
 

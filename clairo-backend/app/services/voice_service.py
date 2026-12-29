@@ -1,7 +1,7 @@
-import json
 import logging
 
 from app.services.groq_services import CHAT_MODEL, client
+from app.services.llm_json import parse_json_object
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ def transcribe_audio(audio_bytes: bytes, filename: str = "audio.wav") -> str:
         return transcription.text
     except Exception as exc:
         logger.exception("Voice transcription failed")
-        raise VoiceProcessingError(f"Transcription failed: {exc}") from exc
+        raise VoiceProcessingError("Could not transcribe the audio. Please try again.") from exc
 
 
 def parse_voice_intent(transcript: str) -> dict:
@@ -49,20 +49,16 @@ Return ONLY the JSON. No explanation, no markdown.
             messages=[{"role": "user", "content": prompt}],
             temperature=0
         )
-        text = response.choices[0].message.content.strip()
+        text = response.choices[0].message.content or ""
     except Exception as exc:
         logger.exception("Voice intent LLM call failed")
-        raise VoiceProcessingError(f"Intent parsing failed: {exc}") from exc
+        raise VoiceProcessingError("The AI service is temporarily unavailable. Please try again.") from exc
 
-    text = text.replace("```json", "").replace("```", "").strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
+    data = parse_json_object(text)
+    if data is None:
         logger.warning("Voice intent JSON parse failed: %s", text[:200])
-        return {
-            "intent": "unknown",
-            "payer": None,
-            "cpt_codes": [],
-            "documentation_notes": None,
-            "raw_transcript": transcript,
-        }
+        data = {"intent": "unknown", "payer": None, "documentation_notes": None}
+    codes = data.get("cpt_codes") or []
+    data["cpt_codes"] = [str(c) for c in (codes if isinstance(codes, list) else [codes])]
+    data["raw_transcript"] = transcript
+    return data

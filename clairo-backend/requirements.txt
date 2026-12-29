@@ -24,6 +24,10 @@ typing-inspection==0.4.2
 typing_extensions==4.15.0
 uvicorn==0.47.0
 chromadb==1.5.9
+# chromadb leaves these two unpinned. tokenizers 1.x removed the API that
+# chromadb 1.5.9's embedder calls, which breaks indexing and every search.
+tokenizers==0.23.3
+onnxruntime==1.32.0
 reportlab==4.5.1
 mcp==1.27.1
 pypdf==6.13.2

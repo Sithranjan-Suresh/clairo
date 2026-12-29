@@ -1,47 +1,36 @@
-# CLAIRO Frontend
+# CLAIRO frontend
 
-React + Vite frontend for the CLAIRO denial intelligence platform.
+The React and Vite client for CLAIRO. The [main README](../../README.md) covers the whole project.
 
-## Quick Start
+## Run it
 
-### 1. Start the backend (in `clairo-backend/`, see root README for full setup)
-```bash
-cd ../../clairo-backend
-uvicorn app.main:app --reload --port 8000
-```
+Start the backend first (see the main README), then in this folder:
 
-### 2. Start the frontend (in this folder)
 ```bash
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173
+Open http://localhost:5173.
 
----
+The app calls `http://localhost:8000` by default. To use another API, set `VITE_API_URL` when you build or start the dev server:
 
-## All Backend Endpoints Used
-
-| Feature             | Method | Path                          |
-|---------------------|--------|-------------------------------|
-| Upload denial PDF   | POST   | /upload                       |
-| Generate appeal     | POST   | /appeal/generate-from-claim   |
-| Risk score (single) | POST   | /risk/score-claim             |
-| Risk score (queue)  | POST   | /risk/score-queue             |
-| Policy retrieval    | GET    | /rag/retrieve                 |
-| Appeal viability    | POST   | /export/viability             |
-| Analytics summary   | GET    | /analytics/summary            |
-| Seed demo data      | POST   | /analytics/seed               |
-
-## Change the API URL
-Edit `src/api.js` line 7:
-```js
-export const API_BASE_URL = "http://localhost:8000";
+```bash
+VITE_API_URL=https://your-api.example.com npm run dev
 ```
 
-## Features
-- **Upload & Extract** — Drop a denial PDF; see payer, patient ID, CPT codes, denial reason, classification, and risk score instantly.
-- **Appeal Letter** — One click generates a citation-backed appeal with confidence score and viability rating.
-- **Policy Citations** — Retrieves the exact payer policy sections governing the denied procedure.
-- **Risk Heatmap** — Score a queue of pending claims 0–100; color-coded HIGH / MEDIUM / LOW table.
-- **Analytics** — Seed demo data and view denial breakdowns by payer and category with charts.
+Anything in a `VITE_*` variable ends up in the public bundle, so never put a secret there.
+
+## Where things are
+
+- `src/api.js` makes every API call. It attaches the login token, turns errors into readable messages and polls background jobs.
+- `src/auth/` has the sign-in screen and session handling.
+- `src/components/` has one panel per tab: claim intake, claims, appeal letter, prior auth, analytics, policies, database and the admin audit log.
+- `src/components/clairo-intake/` has the claim workspace shown after an upload.
+
+## Checks
+
+```bash
+npm run lint
+npm run build     # type-checks, then builds
+```

@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { WovenLightHero } from "@/components/ui/woven-light-hero";
-import ClairoExperience from "./components/ClairoExperience";
 import AuthScreen from "./auth/AuthScreen";
+import { Spinner } from "./components/ui";
 import { useAuth } from "./auth/AuthContext";
-import { claimToWorkspace } from "./api";
+import { claimToWorkspace, getViability, updateClaim } from "./api";
 import { normalizeAppealConfidence } from "./utils/appealConfidence";
 import "./index.css";
+
+// Charts and the dashboard are most of the bundle; the landing page needs neither.
+const ClairoExperience = lazy(() => import("./components/ClairoExperience"));
 
 function formatLetterText(text) {
   return (text ?? "").replace(/\\n/g, "\n");
@@ -48,9 +51,13 @@ export default function App() {
     });
   }
 
-  function handleUpdateClaim(structured_claim) {
+  async function handleUpdateClaim(fields) {
+    // Saved on the server first: that copy is what the appeal letter is written from.
+    if (uploadResult?.claim_id && !uploadResult.read_only) {
+      await updateClaim(uploadResult.claim_id, fields);
+    }
     setUploadResult((prev) =>
-      prev ? { ...prev, structured_claim: { ...prev.structured_claim, ...structured_claim } } : prev,
+      prev ? { ...prev, structured_claim: { ...prev.structured_claim, ...fields } } : prev,
     );
   }
 
@@ -93,9 +100,10 @@ export default function App() {
     setAppealData((prev) => (prev ? { ...prev, appeal_letter: formatted } : prev));
   }
 
-  function handleLoadClaim(claim) {
+  async function handleLoadClaim(claim) {
     handleUploadResult(claimToWorkspace(claim));
     const latest = claim.appeals?.[0];
+    setActiveTab("Appeal Letter");
     if (latest) {
       handleAppealGenerated(
         {
@@ -105,8 +113,12 @@ export default function App() {
         },
         null,
       );
+      try {
+        setAppealViability(
+          await getViability(latest.confidence_score, claim.classification, claim.payer ?? "Unknown"),
+        );
+      } catch { /* the letter is still usable without the rating */ }
     }
-    setActiveTab("Appeal Letter");
   }
 
   function handleExportCompleted() {
@@ -136,6 +148,7 @@ export default function App() {
       ) : !user ? (
         <AuthScreen />
       ) : (
+        <Suspense fallback={<div className="auth-screen"><Spinner size={28} /></div>}>
         <ClairoExperience
           activeTab={activeTab}
           setActiveTab={setActiveTab}
@@ -152,6 +165,7 @@ export default function App() {
           onResetAppeal={handleResetAppeal}
           onLoadClaim={handleLoadClaim}
         />
+        </Suspense>
       )}
     </>
   );

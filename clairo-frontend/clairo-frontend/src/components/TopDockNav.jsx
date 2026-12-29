@@ -9,7 +9,7 @@ const DOCK_ITEMS = [
   { id: "Prior Authorization", icon: ClipboardList, label: "Prior Auth" },
   { id: "Analytics",           icon: BarChart3,     label: "Analytics" },
   { id: "Policies",            icon: Library,       label: "Policies" },
-  { id: "InsForge",            icon: Database,      label: "InsForge DB" },
+  { id: "InsForge",            icon: Database,      label: "Database" },
   { id: "Audit Log",           icon: ShieldCheck,   label: "Audit Log", adminOnly: true },
 ];
 

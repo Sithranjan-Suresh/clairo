@@ -32,7 +32,7 @@
 }
 
 /* ─────────────────────────────────────────
-   CLΔIRO — Monochrome UI (red reserved for buttons)
+   CLΔIRO monochrome UI (red is for buttons)
    ───────────────────────────────────────── */
 
 .brand-mark__delta {
@@ -153,7 +153,7 @@ button span.brand-mark {
   border: 0;
 }
 
-/* Landing page — unified CL + logo + IRO */
+/* Landing page: unified CL + logo + IRO */
 .woven-hero__brand-mark {
   color: #cbd5e1;
 }
@@ -172,7 +172,10 @@ button span.brand-mark {
   font-style: italic;
 }
 
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+/* In the base layer so Tailwind spacing utilities still win. */
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+}
 
 /* Smooth transitions on interactive elements */
 button, a, input, select, textarea, [class*="badge"], [class*="metric"], [class*="stat"] {
@@ -194,10 +197,10 @@ button, a, input, select, textarea, [class*="badge"], [class*="metric"], [class*
   --accent-dim:  rgba(220, 38, 38, 0.15);
 
   /* Semantic color system */
-  --color-high:    #ef4444;     /* red   — high risk / danger */
-  --color-medium:  #f59e0b;     /* amber — medium risk / warning */
-  --color-low:     #10b981;     /* emerald — low risk / success */
-  --color-info:    #6366f1;     /* indigo — confidence / info */
+  --color-high:    #ef4444;     /* red: high risk */
+  --color-medium:  #f59e0b;     /* amber: medium risk */
+  --color-low:     #10b981;     /* emerald: low risk */
+  --color-info:    #6366f1;     /* indigo: info */
 
   /* Glow variants */
   --glow-high:    rgba(239, 68, 68, 0.25);
@@ -205,7 +208,7 @@ button, a, input, select, textarea, [class*="badge"], [class*="metric"], [class*
   --glow-low:     rgba(16, 185, 129, 0.25);
   --glow-info:    rgba(99, 102, 241, 0.25);
 
-  /* Legacy aliases — keep these so nothing breaks */
+  /* Older names, still used below */
   --high:        var(--color-high);
   --medium:      var(--color-medium);
   --low:         var(--color-low);
@@ -289,7 +292,7 @@ body::before {
   background: #05050a;
 }
 
-/* Continuous wavy path flow — normalized dash cycle loops without gaps */
+/* Continuous wavy path flow: normalized dash cycle loops without gaps */
 .background-paths-layer {
   --wave-flow-duration: 12s;
 }
@@ -311,7 +314,7 @@ body::before {
   }
 }
 
-/* Cinematic hero waves — CLΔIRO tab */
+/* Cinematic hero waves: CLΔIRO tab */
 .cinematic-wave-layer {
   position: absolute;
   inset: 0;
@@ -507,7 +510,7 @@ body::before {
   color: #cbd5e1;
 }
 
-/* CLΔIRO tab — delta logo matches brand slate */
+/* CLΔIRO tab: delta logo matches brand slate */
 .app--clairo-page .app-header__delta .brand-logo {
   color: #cbd5e1;
 }
@@ -1236,7 +1239,7 @@ body::before {
   min-width: 36px;
   transition: color 0.3s ease;
 }
-/* Color the bar and label based on score — applied via inline style in ui.jsx (see Change 9) */
+/* The score color is set inline in ui.jsx */
 .conf-meter[data-score="high"] .conf-bar-fill  { background: var(--color-low);    box-shadow: 0 0 6px var(--glow-low); }
 .conf-meter[data-score="mid"]  .conf-bar-fill  { background: var(--color-medium); box-shadow: 0 0 6px var(--glow-medium); }
 .conf-meter[data-score="low"]  .conf-bar-fill  { background: var(--color-high);   box-shadow: 0 0 6px var(--glow-high); }
@@ -1688,7 +1691,7 @@ body::before {
   color: #c7d2fe;
 }
 
-/* Generate Appeal Letter — primary red button gets glow animation when visible */
+/* Generate Appeal Letter: primary red button gets glow animation when visible */
 .appeal-actions .btn-primary {
   animation: cta-pulse 3s ease-in-out infinite;
 }
@@ -2818,7 +2821,7 @@ body::before {
 }
 
 /* ═══════════════════════════════════════════
-   CLAIRO — Color System Additions (Aesthetic Upgrade)
+   CLAIRO color additions
    ═══════════════════════════════════════════ */
 
 /* Colored claim intake metrics title */
@@ -2919,7 +2922,7 @@ body::before {
 
 /* ── Per-tab ambient backgrounds ── */
 
-/* Appeal Letter — diagonal legal paper hatching */
+/* Appeal Letter: diagonal legal paper hatching */
 .appeal-page::before {
   content: "";
   position: fixed;
@@ -2935,7 +2938,7 @@ body::before {
   );
 }
 
-/* Analytics — dot grid */
+/* Analytics: dot grid */
 .section-stack:has(.analytics-dashboard) {
   position: relative;
 }
@@ -2956,7 +2959,7 @@ body::before {
   -webkit-mask-image: radial-gradient(ellipse 80% 80% at 50% 50%, black 30%, transparent 100%);
 }
 
-/* Risk Heatmap — slow red pulse */
+/* Risk Heatmap: slow red pulse */
 .section-stack:has(.heatmap-summary) {
   position: relative;
 }
@@ -2981,7 +2984,7 @@ body::before {
   50%       { opacity: 1;   transform: scale(1.05); }
 }
 
-/* Voice AI — sonar rings */
+/* Voice AI: sonar rings */
 .section-stack.voice-ai-bg {
   position: relative;
 }
@@ -3371,7 +3374,7 @@ body::before {
   color: var(--text-muted);
 }
 
-/* Workflow progress — stepper only (no process timeline) */
+/* Workflow stepper */
 .clairo-ai-page .workflow-progress {
   display: flex;
   flex-direction: column;

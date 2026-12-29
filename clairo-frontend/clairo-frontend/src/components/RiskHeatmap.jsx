@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { scoreQueue, scoreClaim } from "../api";
-import { Spinner, ErrorBox, Badge, SectionHeader } from "./ui";
+import { Spinner, ErrorBox, Badge, RiskScoreMeter, SectionHeader } from "./ui";
 
 const DEMO_QUEUE = [
   { cpt_codes: ["29881"], payer: "UHC", documentation_notes: "Missing two failed conservative treatments" },
@@ -12,71 +12,6 @@ const DEMO_QUEUE = [
 
 function resolveRiskLevel(row) {
   return row?.risk_level ?? row?.riskLevel ?? row?.level ?? row?.status ?? "LOW";
-}
-
-function getRiskBand(riskLevel) {
-  const level = String(riskLevel || "").toLowerCase();
-
-  if (level.includes("high") || level.includes("red")) {
-    return "high";
-  }
-
-  if (level.includes("medium") || level.includes("yellow") || level.includes("mid")) {
-    return "medium";
-  }
-
-  if (level.includes("low") || level.includes("green")) {
-    return "low";
-  }
-
-  return "unknown";
-}
-
-const RISK_LABEL_COLORS = {
-  high: "#fca5a5",
-  medium: "#fcd34d",
-  low: "#6ee7b7",
-  unknown: "var(--text)",
-};
-
-const RISK_BAR_COLORS = {
-  high: "var(--color-high)",
-  medium: "var(--color-medium)",
-  low: "var(--color-low)",
-  unknown: "var(--color-info)",
-};
-
-const RISK_GLOW_COLORS = {
-  high: "var(--glow-high)",
-  medium: "var(--glow-medium)",
-  low: "var(--glow-low)",
-  unknown: "var(--glow-info)",
-};
-
-function RiskScoreMeter({ score, riskLevel }) {
-  const pct = Math.min(100, Math.max(0, Math.round(score ?? 0)));
-  const band = getRiskBand(riskLevel);
-
-  return (
-    <div className="conf-meter">
-      <div className="conf-bar-bg">
-        <div
-          className="conf-bar-fill"
-          style={{
-            width: `${pct}%`,
-            background: RISK_BAR_COLORS[band],
-            boxShadow: `0 0 6px ${RISK_GLOW_COLORS[band]}`,
-          }}
-        />
-      </div>
-      <span
-        className="conf-label"
-        style={{ color: RISK_LABEL_COLORS[band], fontWeight: 600 }}
-      >
-        {pct}%
-      </span>
-    </div>
-  );
 }
 
 export default function RiskHeatmap({ uploadResult }) {

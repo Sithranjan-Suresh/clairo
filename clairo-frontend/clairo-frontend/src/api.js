@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────
-// CLAIRO — API client
+// CLAIRO API client
 // Every request goes through authFetch, which attaches the JWT and signals the
 // app to log out when the server says the session is no longer valid.
 // ─────────────────────────────────────────
@@ -15,7 +15,11 @@ export function getToken() {
 export function setToken(token) {
   try { localStorage.setItem(TOKEN_KEY, token); } catch { /* storage unavailable */ }
 }
+export const PRIOR_AUTH_STORAGE_KEY = "clairo_prior_auth_state";
+
 export function clearToken() {
+  // Clinical notes typed by one user must not be there for the next one.
+  try { sessionStorage.removeItem(PRIOR_AUTH_STORAGE_KEY); } catch { /* storage unavailable */ }
   try { localStorage.removeItem(TOKEN_KEY); } catch { /* storage unavailable */ }
 }
 
@@ -24,7 +28,7 @@ export async function authFetch(path, opts = {}) {
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const res = await fetch(`${API_BASE_URL}${path}`, { ...opts, headers });
-  // A 401 on /auth/login just means "wrong password" — only treat it as an
+  // A 401 on /auth/login just means "wrong password". Only treat it as an
   // expired session on authenticated endpoints.
   if (res.status === 401 && !path.startsWith("/auth/login") && !path.startsWith("/auth/register")) {
     clearToken();
@@ -46,7 +50,7 @@ async function errorMessage(res, fallback) {
     if (typeof body.error === "string") return body.error;
     if (typeof body.message === "string") return body.message;
   } catch { /* non-JSON body */ }
-  if (res.status === 429) return "Too many requests — please wait a moment and try again.";
+  if (res.status === 429) return "Too many requests. Please wait a moment and try again.";
   if (res.status === 401) return "Your session has expired. Please sign in again.";
   return `${fallback} (${res.status})`;
 }
@@ -56,9 +60,13 @@ async function request(path, opts, fallback) {
   try {
     res = await authFetch(path, opts);
   } catch {
-    throw new Error("Can't reach the server. If it was idle it may be waking up — try again in a few seconds.");
+    throw new Error("Can't reach the server. If it was idle it may be waking up, so try again in a few seconds.");
   }
-  if (!res.ok) throw new Error(await errorMessage(res, fallback));
+  if (!res.ok) {
+    const err = new Error(await errorMessage(res, fallback));
+    err.status = res.status;
+    throw err;
+  }
   return res;
 }
 
@@ -84,10 +92,20 @@ export async function getMe() {
 // ── background jobs ──────────────────────────────────────────────
 export async function waitForJob(jobId, { timeoutMs = 180000, intervalMs = 1200 } = {}) {
   const deadline = Date.now() + timeoutMs;
+  let misses = 0;
   while (Date.now() < deadline) {
-    const job = await (await request(`/jobs/${jobId}`, {}, "Job status check failed")).json();
-    if (job.status === "succeeded") return job;
-    if (job.status === "failed") throw new Error(job.error || "Processing failed.");
+    let job = null;
+    try {
+      job = await (await request(`/jobs/${jobId}`, {}, "Job status check failed")).json();
+      misses = 0;
+    } catch (e) {
+      // The job keeps running on the server, so ride out a dropped connection,
+      // a brief 5xx or a rate limit. Anything else (401, 404) is final.
+      const transient = !e.status || e.status >= 500 || e.status === 429;
+      if (!transient || ++misses >= 5) throw e;
+    }
+    if (job?.status === "succeeded") return job;
+    if (job?.status === "failed") throw new Error(job.error || "Processing failed.");
     await new Promise((r) => setTimeout(r, intervalMs));
   }
   throw new Error("This is taking longer than expected. Check the Claims tab for the result.");
@@ -110,6 +128,11 @@ export async function getClaimAudit(id) {
   return (await request(`/claims/${id}/audit`, {}, "Could not load audit history")).json();
 }
 
+/** Save corrections to extracted fields; appeals are drafted from the saved claim. */
+export async function updateClaim(id, fields) {
+  return (await request(`/claims/${id}`, { ...json(fields), method: "PATCH" }, "Could not save changes")).json();
+}
+
 export async function reanalyzeClaim(id) {
   const { job_id } = await (await request(`/claims/${id}/analyze`, { method: "POST" }, "Could not start analysis")).json();
   await waitForJob(job_id);
@@ -121,6 +144,8 @@ export async function reanalyzeClaim(id) {
 export function claimToWorkspace(claim) {
   return {
     claim_id: claim.id,
+    // Shared demo claims are read-only, so work on them stays in the browser.
+    read_only: Boolean(claim.is_demo),
     filename: claim.documents?.[0]?.original_filename ?? `Claim #${claim.id}`,
     structured_claim: {
       payer: claim.payer,
@@ -266,15 +291,15 @@ function escapeHtml(value) {
 /** Client-side PDF fallback when backend export is unavailable */
 export function printAppealLetterPdf(letter, meta = {}) {
   const formatted = (letter ?? "").replace(/\\n/g, "\n");
-  const win = window.open("", "_blank", "noopener,noreferrer");
+  const win = window.open("", "_blank");   // "noopener" would make this return null
   if (!win) {
     throw new Error("Pop-up blocked. Allow pop-ups to export the appeal letter.");
   }
   // structured_claim fields are LLM-extracted from an uploaded PDF, i.e.
-  // attacker-controlled input — never interpolate them into this HTML
+  // attacker-controlled input. Never interpolate them into this HTML
   // document unescaped.
-  const payer = escapeHtml(meta.payer ?? "—");
-  const patient = escapeHtml(meta.patient_id ?? "—");
+  const payer = escapeHtml(meta.payer ?? "-");
+  const patient = escapeHtml(meta.patient_id ?? "-");
   win.document.write(`<!DOCTYPE html><html><head><title>Appeal Letter</title>
 <style>
   body { font-family: Georgia, serif; color: #111; padding: 48px; max-width: 720px; margin: 0 auto; line-height: 1.6; }

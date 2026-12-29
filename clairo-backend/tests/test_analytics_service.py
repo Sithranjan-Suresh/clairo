@@ -55,3 +55,15 @@ def test_empty_database_is_handled(db, user):
     assert summary["total_denials_processed"] == 0 and summary["appeal_rate"] == 0
     assert svc.get_denials_by_cpt(db, user) == []
     assert svc.get_denials_by_classification(db, user) == []
+
+
+def test_denied_total_comes_from_the_claims_not_an_average(db, user):
+    db.add_all([
+        DenialClaim(user_id=user.id, status="analyzed", denied_amount="$4,200.00", billed_amount="$9,000"),
+        DenialClaim(user_id=user.id, status="analyzed", denied_amount=None, billed_amount="1500"),
+        DenialClaim(user_id=user.id, status="analyzing"),
+    ])
+    db.commit()
+    summary = svc.get_summary_stats(db, user)
+    assert summary["total_denied_revenue"] == "$5,700"
+    assert "practice_denial_rate" not in summary      # CLAIRO doesn't know submitted volume

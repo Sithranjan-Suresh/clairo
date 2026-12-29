@@ -1,3 +1,4 @@
+import re
 from collections import defaultdict
 
 from sqlalchemy import func, select
@@ -6,14 +7,12 @@ from sqlalchemy.orm import Session
 from app.models import DenialClaim, User
 from app.repositories.claims import visibility_clause
 
-# Industry benchmark averages for specialty practices
-INDUSTRY_BENCHMARKS = {
-    "denial_rate": 11.8,
-    "appeal_overturn_rate": 63.0,
-    "avg_days_to_appeal": 18.0,
-}
 
-AVG_REVENUE_PER_CLAIM = 3800  # illustrative average for specialty practices
+
+def parse_amount(raw) -> float:
+    """"$4,200.00" -> 4200.0. Amounts are stored as the text found on the letter."""
+    match = re.search(r"\d[\d,]*(?:\.\d+)?", str(raw or ""))
+    return float(match.group(0).replace(",", "")) if match else 0.0
 
 
 def _scope(user: User) -> list:
@@ -93,24 +92,16 @@ def get_summary_stats(db: Session, user: User):
     ) or 0
     avg_risk = db.scalar(select(func.avg(DenialClaim.risk_score)).where(*scope))
 
-    total_denied_revenue = total_claims * AVG_REVENUE_PER_CLAIM
-
-    # Practice denial rate is illustrative: true rate needs total *submitted*
-    # claim volume, which CLAIRO doesn't track.
-    practice_denial_rate = 14.2
-    industry_denial_rate = INDUSTRY_BENCHMARKS["denial_rate"]
-    excess_denial_rate = practice_denial_rate - industry_denial_rate
-    excess_claims = int((excess_denial_rate / 100) * total_claims * 10)
-    excess_revenue_loss = excess_claims * AVG_REVENUE_PER_CLAIM
+    amounts = db.execute(
+        select(DenialClaim.denied_amount, DenialClaim.billed_amount).where(*scope)
+    ).all()
+    # The denied amount is what's at stake; fall back to billed when the letter omits it.
+    total_denied = sum(parse_amount(denied) or parse_amount(billed) for denied, billed in amounts)
 
     return {
         "total_denials_processed": total_claims,
         "appeals_generated": appeals_generated,
         "appeal_rate": round((appeals_generated / total_claims * 100), 1) if total_claims > 0 else 0,
         "avg_risk_score": round(avg_risk, 1) if avg_risk else 0,
-        "total_denied_revenue": f"${total_denied_revenue:,}",
-        "practice_denial_rate": f"{practice_denial_rate}%",
-        "industry_denial_rate": f"{industry_denial_rate}%",
-        "benchmark_gap": f"+{round(excess_denial_rate, 1)}%",
-        "excess_annual_loss": f"${excess_revenue_loss:,}",
+        "total_denied_revenue": f"${total_denied:,.0f}",
     }

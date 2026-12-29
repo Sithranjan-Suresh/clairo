@@ -1,6 +1,6 @@
 """Background worker.
 
-Runs either as a daemon thread inside the API process (default — keeps a
+Runs either as a daemon thread inside the API process (the default, which keeps a
 free single-service deployment working) or as its own process:
 
     python -m app.jobs.worker
@@ -85,6 +85,14 @@ def _fail(db, job, error: str) -> None:
     JOBS.labels(job.type, "failed").inc()
 
 
+def sweep_stale(db) -> int:
+    """Recover jobs whose worker died: retry them, or fail them if out of attempts."""
+    for job in jobs_repo.exhausted_stale(db):
+        logger.error("job %s lost its worker on the final attempt", job.id)
+        _fail(db, job, "Processing stopped unexpectedly. Please try again.")
+    return jobs_repo.requeue_stale(db)
+
+
 def process_pending(max_jobs: int = 100, session_factory=SessionLocal) -> int:
     """Drain the queue synchronously (used by tests and one-off scripts)."""
     done = 0
@@ -109,7 +117,7 @@ class Worker(threading.Thread):
                 if time.monotonic() - last_sweep > STALE_SWEEP_EVERY:
                     db = SessionLocal()
                     try:
-                        n = jobs_repo.requeue_stale(db)
+                        n = sweep_stale(db)
                         if n:
                             logger.warning("requeued %d stale jobs", n)
                     finally:

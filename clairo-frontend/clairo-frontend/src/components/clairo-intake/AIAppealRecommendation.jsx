@@ -20,7 +20,7 @@ export default function AIAppealRecommendation({ uploadResult, appealViability }
   const status = deriveRecommendationStatus(uploadResult);
   const denialReason =
     claim.denial_reason ??
-    "Medical necessity criteria not met. Prior conservative treatments were not sufficiently documented.";
+    "No denial reason was found in this document. Check the original letter.";
   const cpt = Array.isArray(claim.cpt_codes)
     ? claim.cpt_codes[0]
     : claim.cpt_codes ?? "this procedure";

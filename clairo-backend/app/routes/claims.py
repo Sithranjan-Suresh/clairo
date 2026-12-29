@@ -7,10 +7,10 @@ from app.config import MAX_UPLOAD_BYTES
 from app.database import get_db
 from app.limiter import limiter
 from app.models import User
-from app.models.claim import CLAIM_STATUSES
+from app.models.claim import CLAIM_STATUSES, STATUS_ANALYZING
 from app.repositories import audit as audit_repo
 from app.repositories import claims as claims_repo
-from app.schemas import AuditOut, ClaimDetail, ClaimSummary, Page
+from app.schemas import AuditOut, ClaimDetail, ClaimSummary, ClaimUpdate, Page
 from app.security.auth import get_current_user
 from app.services import claim_service
 
@@ -33,14 +33,14 @@ def _get_modifiable_claim(db: Session, claim_id: int, user: User):
 
 @router.post("", status_code=202)
 @limiter.limit("10/minute")
-async def create_claim(
+def create_claim(
     request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Upload a denial PDF. Analysis runs in the background — poll the job."""
-    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    """Upload a denial PDF. Analysis runs in the background, so poll the job."""
+    content = file.file.read(MAX_UPLOAD_BYTES + 1)
     claim, job = claim_service.create_claim_from_upload(
         db, user, filename=file.filename, content_type=file.content_type,
         content=content, request=request,
@@ -73,6 +73,19 @@ def list_claims(
 @router.get("/{claim_id}", response_model=ClaimDetail)
 def get_claim(claim_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return claim_service.to_detail(_get_claim(db, claim_id, user))
+
+
+@router.patch("/{claim_id}", response_model=ClaimDetail)
+def update_claim(
+    request: Request, claim_id: int, payload: ClaimUpdate,
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+):
+    """Correct fields the AI extracted. Appeals are drafted from the corrected claim."""
+    claim = _get_modifiable_claim(db, claim_id, user)
+    if claim.status == STATUS_ANALYZING:
+        raise HTTPException(status_code=409, detail="Claim is still being analyzed.")
+    claim_service.update_claim(db, claim, user, payload.model_dump(exclude_unset=True), request)
+    return claim_service.to_detail(claim)
 
 
 @router.post("/{claim_id}/analyze", status_code=202)

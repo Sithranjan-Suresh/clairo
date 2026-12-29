@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { SectionHeader } from "../ui";
+import { ErrorBox, SectionHeader } from "../ui";
 
 const FIELDS = [
   { key: "payer", label: "Payer" },
@@ -25,20 +25,15 @@ function toFormState(claim = {}) {
 }
 
 function toStructuredClaim(form) {
-  const cptRaw = form.cpt_codes.trim();
-  const cpt_codes = cptRaw.includes(",")
-    ? cptRaw.split(",").map((s) => s.trim()).filter(Boolean)
-    : cptRaw
-      ? [cptRaw]
-      : [];
+  const text = (value) => String(value ?? "").trim() || null;   // null clears the field
   return {
-    payer: form.payer || undefined,
-    patient_id: form.patient_id || undefined,
-    cpt_codes: cpt_codes.length ? cpt_codes : undefined,
-    denial_reason: form.denial_reason || undefined,
-    service_date: form.service_date || undefined,
-    billed_amount: form.billed_amount || undefined,
-    denied_amount: form.denied_amount || undefined,
+    payer: text(form.payer),
+    patient_id: text(form.patient_id),
+    cpt_codes: form.cpt_codes.split(/[,\s]+/).filter(Boolean),
+    denial_reason: text(form.denial_reason),
+    service_date: text(form.service_date),
+    billed_amount: text(form.billed_amount),
+    denied_amount: text(form.denied_amount),
   };
 }
 
@@ -47,11 +42,12 @@ export default function ClaimReviewPanel({ uploadResult, onUpdateClaim }) {
     toFormState(uploadResult?.structured_claim),
   );
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
     setForm(toFormState(uploadResult?.structured_claim));
-    setSaved(false);
-  }, [uploadResult]);
+  }, [uploadResult?.structured_claim]);
 
   if (!uploadResult?.structured_claim) return null;
 
@@ -60,11 +56,19 @@ export default function ClaimReviewPanel({ uploadResult, onUpdateClaim }) {
     setSaved(false);
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
-    onUpdateClaim?.(toStructuredClaim(form));
-    setSaved(true);
-    window.setTimeout(() => setSaved(false), 2500);
+    setSaving(true);
+    setError(null);
+    try {
+      await onUpdateClaim?.(toStructuredClaim(form));
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 2500);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -84,14 +88,15 @@ export default function ClaimReviewPanel({ uploadResult, onUpdateClaim }) {
               type="text"
               value={form[key]}
               onChange={(e) => handleChange(key, e.target.value)}
-              placeholder="—"
+              placeholder="-"
             />
           </label>
         ))}
 
+        <ErrorBox message={error} />
         <div className="btn-row claim-review-panel__actions">
-          <button type="submit" className="btn-saas">
-            {saved ? "✓ Details Updated" : "Update Claim Details"}
+          <button type="submit" className="btn-saas" disabled={saving}>
+            {saving ? "Saving…" : saved ? "✓ Details Updated" : "Update Claim Details"}
           </button>
         </div>
       </form>

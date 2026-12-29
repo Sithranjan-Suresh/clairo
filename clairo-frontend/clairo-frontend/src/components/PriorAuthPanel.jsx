@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { checkPriorAuthorizationDocuments } from "../api";
+import { PRIOR_AUTH_STORAGE_KEY, checkPriorAuthorizationDocuments } from "../api";
 import { Spinner, ErrorBox, SectionHeader } from "./ui";
 import ClaimInfoBanner from "./ClaimInfoBanner";
 
 const CPT_PATTERN = /^\d{5}(-\d{2})?$/;
 const ICD10_PATTERN = /^[A-TV-Z][0-9][0-9AB](\.[0-9A-Z]{1,4})?$/i;
-const ACCEPTED_TYPES = ".pdf,.txt,.doc,.docx";
-const PRIOR_AUTH_STORAGE_KEY = "clairo_prior_auth_state";
+const ACCEPTED_TYPES = ".pdf,.txt,.docx";
 
 function loadStoredPriorAuthState() {
   try {
@@ -89,7 +88,7 @@ function ResultBlock({ title, children, className = "" }) {
   );
 }
 
-export default function PriorAuthPanel({ uploadResult, onGoToIntake, isActive = true }) {
+export default function PriorAuthPanel({ uploadResult, onGoToIntake }) {
   const hasClaim = !!uploadResult?.structured_claim;
   const fileInputRef = useRef(null);
   const storedStateRef = useRef(loadStoredPriorAuthState());
@@ -122,12 +121,6 @@ export default function PriorAuthPanel({ uploadResult, onGoToIntake, isActive = 
       return buildPrefill(uploadResult);
     });
   }, [uploadResult, hasClaim]);
-
-  useEffect(() => {
-    if (!isActive) {
-      setLoading(false);
-    }
-  }, [isActive]);
 
   useEffect(() => {
     sessionStorage.setItem(
@@ -220,6 +213,7 @@ export default function PriorAuthPanel({ uploadResult, onGoToIntake, isActive = 
       formData.append("payer", form.payer.trim());
       formData.append("cpt_codes", form.cpt_code.trim());
       formData.append("diagnosis_codes", form.diagnosis_code?.trim() ?? "");
+      formData.append("procedure_name", form.procedure_name?.trim() ?? "");
       formData.append("clinical_notes", form.clinical_notes?.trim() ?? "");
 
       if (import.meta.env.DEV) {
@@ -277,7 +271,7 @@ export default function PriorAuthPanel({ uploadResult, onGoToIntake, isActive = 
       <SectionHeader
         icon="📋"
         title="Prior Authorization"
-        subtitle="Build a multi-document prior authorization packet from clinical evidence and payer policy."
+        subtitle="Check clinical records against payer policy before you ask for approval"
       />
 
       {!hasClaim && <ClaimInfoBanner onGoToIntake={onGoToIntake} />}
@@ -285,8 +279,8 @@ export default function PriorAuthPanel({ uploadResult, onGoToIntake, isActive = 
       {!result && !loading && (
         <div className="pa-empty-state module-card">
           <p className="pa-empty-state__text">
-            Upload clinical documents — notes, imaging, PT records, referrals, operative reports,
-            and denial letters — to generate an organized prior authorization packet for review.
+            Upload the clinical records you have, such as notes, imaging, PT records or a denial
+            letter. CLΔIRO checks them against the payer&apos;s policy and lists what is missing.
           </p>
         </div>
       )}
@@ -409,12 +403,12 @@ export default function PriorAuthPanel({ uploadResult, onGoToIntake, isActive = 
 
       <div className="module-card pa-section">
         <h3 className="module-card__title font-ui">3. Additional Clinical Context</h3>
-        <p className="pa-section__helper">Optional — supplement uploaded documents with brief context.</p>
+        <p className="pa-section__helper">Optional. Add anything the documents don't cover.</p>
         <textarea
           className="claim-review-field__input claim-review-field__textarea pa-notes-field"
           value={form.clinical_notes}
           onChange={(e) => handleChange("clinical_notes", e.target.value)}
-          placeholder="Any additional clinical context not captured in uploaded documents..."
+          placeholder="e.g. symptoms, earlier treatments, dates"
           rows={3}
         />
       </div>

@@ -95,33 +95,30 @@ export function deriveMissingDocumentation(claim) {
 }
 
 export function deriveSuggestedStrategy(classification) {
-  if (!classification) return "Upload and classify a denial to receive a tailored strategy.";
-  return `Appeal as ${formatLabel(classification).toLowerCase()} with policy-backed evidence.`;
+  if (!classification) return "Upload a denial to get a suggestion.";
+  return `Appeal as ${formatLabel(classification).toLowerCase()} and cite the matching policy sections.`;
 }
 
 export function deriveAppealViabilityText(uploadResult, appealViability) {
-  if (appealViability?.viability) {
-    const score = appealViability.viability_score != null
-      ? ` Score: ${Math.round(appealViability.viability_score)}%.`
-      : "";
-    return `${formatLabel(appealViability.viability)} viability.${score}`;
+  if (appealViability?.appeal_strength) {
+    return `${appealViability.appeal_strength} (${appealViability.appeal_strength_score}%). ${appealViability.appeal_strength_rationale ?? ""}`.trim();
   }
   if (uploadResult?.appeal_confidence != null) {
     const normalized = normalizeAppealConfidence(uploadResult.appeal_confidence);
-    return `${normalized}% confidence — viability improves with stronger documentation.`;
+    return `${normalized}% confidence. More supporting records would help.`;
   }
   const risk = uploadResult?.risk_level;
   if (risk) {
-    return `${formatLabel(risk)} risk. Score improves with stronger documentation and payer policy support.`;
+    return `${formatLabel(risk)} risk. More records and matching policy evidence would help.`;
   }
-  return "Pending viability analysis after policy retrieval.";
+  return "Rated once an appeal is drafted.";
 }
 
 export const DOCUMENTATION_ITEMS = [
   { id: "denial_letter", label: "Denial letter / EOB", defaultStatus: "Available" },
-  { id: "clinical_notes", label: "Clinical notes", defaultStatus: "Missing" },
+  { id: "clinical_notes", label: "Clinical notes", defaultStatus: "Recommended" },
   { id: "auth_records", label: "Authorization records", defaultStatus: "Recommended" },
-  { id: "conservative_treatment", label: "Prior conservative treatment history", defaultStatus: "Missing" },
+  { id: "conservative_treatment", label: "Prior conservative treatment history", defaultStatus: "Recommended" },
   { id: "imaging", label: "Imaging reports", defaultStatus: "Recommended" },
   { id: "medical_necessity", label: "Physician medical necessity statement", defaultStatus: "Recommended" },
 ];
@@ -129,10 +126,10 @@ export const DOCUMENTATION_ITEMS = [
 export function deriveDocumentationStrength(uploadResult) {
   const reason = uploadResult?.structured_claim?.denial_reason?.toLowerCase() ?? "";
   if (reason.includes("documentation") || reason.includes("conservative")) {
-    return { level: "Medium", note: "Appeal can improve with more clinical support." };
+    return { level: "Medium", note: "More clinical records would strengthen the appeal." };
   }
   if (uploadResult?.policy_matches_count > 0) {
-    return { level: "Good", note: "Policy evidence retrieved — add clinical notes to strengthen." };
+    return { level: "Good", note: "Policy evidence found. Add clinical notes to strengthen it." };
   }
-  return { level: "Developing", note: "Complete documentation review before generating appeal." };
+  return { level: "Developing", note: "Check the documents below before drafting the appeal." };
 }

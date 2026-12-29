@@ -1,8 +1,8 @@
-import json
 import logging
 import re
 
 from app.services.groq_services import CHAT_MODEL, client
+from app.services.llm_json import parse_json_object, to_text
 
 logger = logging.getLogger(__name__)
 
@@ -87,39 +87,22 @@ DOCUMENT TEXT:
 def safe_json_parse(text: str):
     """
     Cleans and parses LLM output safely.
-    Prevents crashes from malformed JSON.
+    Prevents crashes from malformed JSON or unexpected field types.
     """
-
     if not text:
         return fallback_error("Empty LLM response")
-
-    text = text.strip()
-
-    # Remove markdown formatting if present
-    text = re.sub(r"```json", "", text)
-    text = re.sub(r"```", "", text)
-
-    # Extract JSON block if model adds extra text
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if match:
-        text = match.group(0)
-
-    try:
-        data = json.loads(text)
-
-        # Normalize missing fields
-        return {
-            "payer": data.get("payer"),
-            "patient_id": data.get("patient_id"),
-            "cpt_codes": data.get("cpt_codes", []),
-            "denial_reason": data.get("denial_reason"),
-            "billed_amount": data.get("billed_amount"),
-            "denied_amount": data.get("denied_amount"),
-            "service_date": data.get("service_date"),
-        }
-
-    except json.JSONDecodeError:
+    data = parse_json_object(text)
+    if data is None:
         return fallback_error("Invalid JSON format from LLM")
+
+    codes = data.get("cpt_codes") or []
+    if not isinstance(codes, list):
+        codes = re.split(r"[,;\s]+", str(codes))
+    fields = ("payer", "patient_id", "denial_reason", "billed_amount", "denied_amount", "service_date")
+    return {
+        **{name: to_text(data.get(name)) for name in fields},
+        "cpt_codes": [str(c).strip() for c in codes if c and str(c).strip()],
+    }
 
 
 # -----------------------------

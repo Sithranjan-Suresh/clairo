@@ -11,9 +11,14 @@ export default function UploadPanel({ onResult }) {
   const inputRef = useRef(null);
 
   async function handleFile(file) {
-    if (!file || file.type !== "application/pdf") {
+    if (!file || loading) return;
+    // Windows often reports no type for PDFs when no reader is installed.
+    if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
       setError("Please upload a PDF file.");
       return;
+    }
+    if (file.type !== "application/pdf") {
+      file = new File([file], file.name, { type: "application/pdf" });
     }
     setFileName(file.name);
     setError(null);
@@ -37,21 +42,34 @@ export default function UploadPanel({ onResult }) {
 
   return (
     <div className="panel panel--primary">
-      <SectionHeader icon="📄" title="Upload Denial" subtitle="PDF denial letters, ERA files, or EOB documents" />
+      <SectionHeader icon="📄" title="Upload Denial" subtitle="Denial letters or EOBs, as text-based PDFs up to 15 MB" />
 
       <div
         className={`drop-zone ${dragging ? "drop-zone--active" : ""}`}
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        onClick={() => inputRef.current?.click()}
+        role="button"
+        tabIndex={0}
+        aria-label="Upload a denial PDF"
+        onClick={() => !loading && inputRef.current?.click()}
+        onKeyDown={(e) => {
+          if ((e.key === "Enter" || e.key === " ") && !loading) {
+            e.preventDefault();
+            inputRef.current?.click();
+          }
+        }}
       >
         <input
           ref={inputRef}
           type="file"
-          accept="application/pdf"
+          accept=".pdf,application/pdf"
           style={{ display: "none" }}
-          onChange={(e) => handleFile(e.target.files[0])}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            handleFile(e.target.files[0]);
+            e.target.value = "";   // so the same file can be retried
+          }}
         />
         {loading ? (
           <div className="drop-inner">

@@ -1,3 +1,5 @@
+import pytest
+
 from app.rag.retriever import (
     clean_source_label,
     normalize_payer,
@@ -52,3 +54,33 @@ def test_retrieval_does_not_waste_citation_slots_on_duplicate_chunks():
         results = retriever._retrieve_policy("Aetna", "q", top_k=3)
     assert [r["text"] for r in results].count(dup) == 1
     assert len(results) == 2
+
+
+@pytest.mark.parametrize("name,key", [
+    ("UnitedHealthcare Community Plan of Texas", "uhc"), ("BCBS_TX", "bcbs"),
+    ("Blue Cross and Blue Shield of Texas", "bcbs"), ("ARKANSAS_BCBS", "arkansas_bcbs"),
+    ("Arkansas Blue Cross Blue Shield", "arkansas_bcbs"), ("Aetna Medicare Advantage", "aetna"),
+    ("Kaiser Permanente", "kaiser"), ("United American Insurance", "united american insurance"),
+    (None, ""),
+])
+def test_normalize_payer_real_world_names(name, key):
+    assert normalize_payer(name) == key
+
+
+def test_claims_own_payer_policy_beats_other_insurers(monkeypatch):
+    from app.rag import retriever
+
+    generic = "Medically necessary criteria: covered when proven and documented."
+    own = "Knee arthroscopy is covered when conservative care has failed."
+
+    def query(query_embeddings, n_results, where=None):
+        if where:
+            assert where == {"payer": {"$in": ["UHC"]}}
+            return {"documents": [[own]], "metadatas": [[{"payer": "UHC", "source": "uhc.pdf"}]]}
+        return {"documents": [[generic]], "metadatas": [[{"payer": "AETNA", "source": "a.pdf"}]]}
+
+    monkeypatch.setattr(retriever, "_index_payer_labels", lambda: {"uhc": ["UHC"]})
+    monkeypatch.setattr(retriever, "get_embedding", lambda _t: [0.0])
+    monkeypatch.setattr(retriever.collection, "query", query)
+    hits = retriever._retrieve_policy("UnitedHealthcare", "", 2, "medical_necessity", "29881", "knee")
+    assert [h["payer"] for h in hits] == ["UHC", "AETNA"]

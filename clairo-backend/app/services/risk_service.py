@@ -1,7 +1,8 @@
-import json
 import logging
-import re
+
 from app.services.groq_services import CHAT_MODEL, client
+from app.services.llm_json import parse_json_object, to_text
+from app.services.payers import is_strict_payer
 
 logger = logging.getLogger(__name__)
 
@@ -21,12 +22,10 @@ PRIOR_AUTH_REQUIRED = {
 }
 
 BUNDLING_RISK = {
-    ("29881", "29880"): "CPT 29881 and 29880 are commonly bundled — only the higher-paying code is typically reimbursed.",
-    ("29881", "29879"): "CPT 29881 and 29879 are frequently bundled — separate billing may trigger a denial.",
-    ("93306", "93307"): "CPT 93306 and 93307 should not be billed together — bundling risk is high.",
+    ("29881", "29880"): "CPT 29881 and 29880 are commonly bundled. Usually only the higher-paying code is reimbursed.",
+    ("29881", "29879"): "CPT 29881 and 29879 are frequently bundled. Billing them separately may trigger a denial.",
+    ("93306", "93307"): "CPT 93306 and 93307 should not be billed together. The bundling risk is high.",
 }
-
-PAYER_KNOWN_STRICT = {"UHC", "Cigna", "Anthem"}
 
 DOCUMENTATION_FLAGS = [
     "no documentation",
@@ -49,7 +48,7 @@ def run_rule_based_scoring(cpt_codes: list[str], payer: str, documentation_notes
     for code in cpt_codes:
         if code in PRIOR_AUTH_REQUIRED:
             score += 25
-            flags.append(f"CPT {code} typically requires prior authorization — confirm auth was obtained.")
+            flags.append(f"CPT {code} typically requires prior authorization. Confirm it was obtained.")
             break
 
     # Bundling check
@@ -60,16 +59,16 @@ def run_rule_based_scoring(cpt_codes: list[str], payer: str, documentation_notes
             flags.append(message)
 
     # Strict payer check
-    if payer in PAYER_KNOWN_STRICT:
+    if is_strict_payer(payer):
         score += 10
-        flags.append(f"{payer} has above-average denial rates — ensure all criteria are explicitly documented.")
+        flags.append(f"{payer} is treated as a stricter payer. Document every coverage criterion explicitly.")
 
     # Documentation keyword flags
     notes_lower = documentation_notes.lower()
     for keyword in DOCUMENTATION_FLAGS:
         if keyword in notes_lower:
             score += 15
-            flags.append("Documentation notes suggest incomplete records — this significantly increases denial risk.")
+            flags.append("The documentation notes suggest incomplete records, which raises denial risk.")
             break
 
     return {
@@ -109,7 +108,8 @@ Your job:
 RULES:
 - Base your analysis ONLY on what is present or absent in the documentation notes
 - Do NOT invent clinical facts
-- Be specific — name exactly what documentation is missing
+- Name exactly which documentation is missing
+- Do not use em dashes
 - Return ONLY valid JSON, no markdown, no preamble
 
 FORMAT:
@@ -140,28 +140,25 @@ DOCUMENTATION NOTES: {documentation_notes}
         logger.warning("LLM risk scoring failed: %s", e)
         return {
             "llm_score": 20,
-            "remediation": "AI documentation scoring unavailable — manual review recommended.",
+            "remediation": "AI documentation scoring unavailable. Manual review recommended.",
         }
 
 
 def safe_parse_llm_score(text: str) -> dict:
-    text = text.strip()
-    text = re.sub(r"```json", "", text)
-    text = re.sub(r"```", "", text)
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if match:
-        text = match.group(0)
+    data = parse_json_object(text)
     try:
-        data = json.loads(text)
-        score = data.get("llm_score", 20)
+        score = data["llm_score"]
         if isinstance(score, float) and score <= 1.0:
-            score = int(score * 40)
+            score = score * 40
         return {
-            "llm_score": max(0, min(int(score), 40)),
-            "remediation": data.get("remediation", "No recommendation provided.")
+            "llm_score": max(0, min(int(float(score)), 40)),
+            "remediation": to_text(data.get("remediation")) or "No recommendation provided.",
         }
-    except Exception:
-        return {"llm_score": 20, "remediation": "Failed to parse LLM risk output."}
+    except (KeyError, TypeError, ValueError):
+        return {
+            "llm_score": 20,
+            "remediation": "AI documentation scoring unavailable. Manual review recommended.",
+        }
 
 
 # ─────────────────────────────────────────

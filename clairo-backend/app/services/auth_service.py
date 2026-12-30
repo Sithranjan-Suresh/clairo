@@ -2,6 +2,7 @@ import logging
 from typing import Optional
 
 from fastapi import HTTPException, Request
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import ADMIN_EMAIL, ADMIN_PASSWORD, ALLOW_REGISTRATION
@@ -23,7 +24,11 @@ def register(db: Session, email: str, password: str, request: Optional[Request] 
         raise HTTPException(status_code=403, detail="Registration is disabled.")
     if users_repo.get_by_email(db, email):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
-    user = users_repo.create(db, email, hash_password(password), ROLE_USER)
+    try:
+        user = users_repo.create(db, email, hash_password(password), ROLE_USER)
+    except IntegrityError as exc:   # two sign-ups for the same email at once
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
     audit_service.record(db, "auth.register", user=user, entity_type="user",
                          entity_id=user.id, request=request)
     db.commit()

@@ -20,7 +20,7 @@ export default function AnalyticsSection({ uploadResult }) {
           Analytics
         </h1>
         <p className="analytics-page__subtitle font-body">
-          Denial risk queue and practice-level denial analytics in one view.
+          Score claims for denial risk and see where your denials come from.
         </p>
       </header>
 

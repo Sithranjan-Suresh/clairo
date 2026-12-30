@@ -8,7 +8,8 @@ import "./dashboard.css";
 const PAGE_SIZE = 20;
 const ACTIONS = [
   "auth.register", "auth.login", "auth.login_failed", "claim.created", "claim.analyzed",
-  "claim.analysis_failed", "appeal.requested", "appeal.generated", "admin.seed_demo_data",
+  "claim.analysis_failed", "claim.updated", "claim.reanalysis_requested",
+  "appeal.requested", "appeal.generated", "admin.seed_demo_data",
 ];
 
 export default function AuditLogPanel() {
@@ -35,7 +36,7 @@ export default function AuditLogPanel() {
   return (
     <div className="panel panel--section dash">
       <div className="dash__head">
-        <SectionHeader icon="🛡" title="Audit log" subtitle="Administrator view of every recorded action" />
+        <SectionHeader icon="🛡" title="Audit log" subtitle="Every recorded sign-in, claim change and appeal" />
         <button className="btn-secondary" onClick={load} disabled={loading}>
           <RefreshCw size={14} className={loading ? "spin" : ""} /> Refresh
         </button>
@@ -43,7 +44,7 @@ export default function AuditLogPanel() {
       <div className="dash__filters">
         <select value={action} onChange={(e) => { setAction(e.target.value); setOffset(0); }} aria-label="Action">
           <option value="">All actions</option>
-          {ACTIONS.map((a) => <option key={a} value={a}>{actionLabel(a)} ({a})</option>)}
+          {ACTIONS.map((a) => <option key={a} value={a}>{actionLabel(a)}</option>)}
         </select>
       </div>
       <ErrorBox message={error} />
@@ -59,8 +60,8 @@ export default function AuditLogPanel() {
                 <td>{fmtTs(a.created_at)}</td>
                 <td>{a.actor_email ?? "system"}</td>
                 <td>{actionLabel(a.action)}</td>
-                <td>{a.entity_type ? `${a.entity_type} #${a.entity_id}` : "—"}</td>
-                <td>{a.ip_address ?? "—"}</td>
+                <td>{a.entity_type ? `${a.entity_type} #${a.entity_id}` : "-"}</td>
+                <td>{a.ip_address ?? "-"}</td>
               </tr>
             ))}
           </tbody>

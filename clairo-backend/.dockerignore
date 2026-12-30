@@ -10,4 +10,5 @@ tests/
 *.db-wal
 *.db-shm
 chroma_db/
+embedding_model/
 app/uploads/

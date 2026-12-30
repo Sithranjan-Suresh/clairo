@@ -33,9 +33,6 @@ export default function ClairoExperience({
   onLoadClaim,
 }) {
   const goToIntake = () => setActiveTab("Clairo.AI");
-  // Clicking "Explore" used to run a multi-phase shader/collapse/reveal
-  // intro before landing on the app. Removed — the app now renders
-  // immediately, no animation.
   const settled = true;
   const revealing = true;
   const showHeaderDelta = true;
@@ -111,7 +108,6 @@ export default function ClairoExperience({
                 <PriorAuthSection
                   uploadResult={uploadResult}
                   onGoToIntake={goToIntake}
-                  isActive={activeTab === "Prior Authorization"}
                 />
               </div>
               {activeTab === "Analytics" && (

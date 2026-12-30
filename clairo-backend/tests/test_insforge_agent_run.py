@@ -61,3 +61,17 @@ def test_status_and_live_feed_are_scoped(client, user, other_user, auth_headers,
     assert status["live_stats"]["total_claims"] == 2 and status["live_stats"]["high_risk_claims"] == 1
     feed = client.get("/insforge/live-claims", headers=auth_headers(user)).json()
     assert {c["payer"] for c in feed["claims"]} == {"Mine", "Demo"}
+
+
+@patch("app.routes.insforge.client")
+def test_agent_gets_the_data_its_suggested_questions_need(mock_client, client, user, auth_headers, db):
+    db.add_all([
+        DenialClaim(payer="UnitedHealthcare", risk_score=80, appeal_generated=1, user_id=user.id, status="appealed"),
+        DenialClaim(payer="Aetna", risk_score=90, user_id=user.id, status="analyzed"),
+    ])
+    db.commit()
+    mock_client.chat.completions.create.return_value = _llm_returning(LLM_JSON)
+    res = client.post("/insforge/agent-run", json={"query": "appeals?", "payer": "UHC"}, headers=auth_headers(user))
+    assert res.json()["insforge_context"]["payer_stats"]["total_denials"] == 1    # matched by full name
+    prompt = mock_client.chat.completions.create.call_args.kwargs["messages"][0]["content"]
+    assert '"appeals_generated": 1' in prompt and "denials_by_payer" in prompt

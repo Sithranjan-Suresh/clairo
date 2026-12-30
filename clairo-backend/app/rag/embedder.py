@@ -1,25 +1,49 @@
-from chromadb.utils import embedding_functions
+"""Text embeddings from ChromaDB's ONNX build of all-MiniLM-L6-v2 (384 dimensions).
 
-# Uses ChromaDB's bundled ONNX build of all-MiniLM-L6-v2 (same model, same
-# 384-dim vectors as the sentence-transformers version this replaced)
-# instead of loading it through PyTorch. sentence-transformers pulls in
-# full PyTorch, which alone typically holds 300-500MB resident just from
-# being imported — on a 512MB-RAM deployment (e.g. Render's free tier)
-# that's enough on its own to get the process OOM-killed once FastAPI,
-# SQLAlchemy, and chromadb's own baseline are added on top. onnxruntime
-# has no such overhead.
-_embedding_function = None
+Not sentence-transformers: that pulls in PyTorch, which holds 300-500 MB just
+from being imported and got the API killed on a 512 MB server.
+"""
+import os
+from functools import cached_property
+
+from chromadb.utils.embedding_functions.onnx_mini_lm_l6_v2 import ONNXMiniLM_L6_V2
+
+
+class _Embedder(ONNXMiniLM_L6_V2):
+    # Kept beside the index, not in ~/.cache, so the copy downloaded while building
+    # is still there at runtime. Otherwise the first search downloads 80 MB.
+    DOWNLOAD_PATH = os.path.abspath(os.environ.get("EMBED_MODEL_PATH", "embedding_model"))
+
+    @cached_property
+    def model(self):
+        options = self.ort.SessionOptions()
+        options.log_severity_level = 3
+        # The arena keeps its largest-ever allocation forever, which a small server can't spare.
+        options.enable_cpu_mem_arena = False
+        options.enable_mem_pattern = False
+        return self.ort.InferenceSession(
+            os.path.join(self.DOWNLOAD_PATH, self.EXTRACTED_FOLDER_NAME, "model.onnx"),
+            providers=["CPUExecutionProvider"],
+            sess_options=options,
+        )
+
+
+_embedder = None
 
 
 def get_embedding_function():
-    global _embedding_function
-    if _embedding_function is None:
-        _embedding_function = embedding_functions.DefaultEmbeddingFunction()
-    return _embedding_function
+    # One shared instance. Chroma's DefaultEmbeddingFunction builds a new one, and
+    # so reloads the model from disk, on every call.
+    global _embedder
+    if _embedder is None:
+        _embedder = _Embedder()
+    return _embedder
 
 
-def get_embedding(text: str):
-    # .tolist() keeps the return type a plain list, matching what callers
-    # got from the old sentence-transformers implementation (numpy arrays
-    # don't JSON-serialize cleanly if this value ever ends up in a response).
-    return get_embedding_function()([text])[0].tolist()
+def get_embeddings(texts: list[str]) -> list[list[float]]:
+    """Batch version, used when building the index."""
+    return [vector.tolist() for vector in get_embedding_function()(texts)]
+
+
+def get_embedding(text: str) -> list[float]:
+    return get_embeddings([text])[0]

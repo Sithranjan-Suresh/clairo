@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 from typing import Any, List, Optional
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -97,6 +97,19 @@ class ClaimSummary(BaseModel):
     service_date: Optional[str] = None
     created_at: Optional[str] = None
     is_demo: bool = False
+
+
+class ClaimUpdate(BaseModel):
+    """Corrections to fields the AI extracted. Only the fields sent are changed."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    payer: Optional[str] = Field(None, max_length=200)
+    patient_id: Optional[str] = Field(None, max_length=100)
+    cpt_codes: Optional[List[str]] = Field(None, max_length=50)
+    denial_reason: Optional[str] = Field(None, max_length=5000)
+    billed_amount: Optional[str] = Field(None, max_length=50)
+    denied_amount: Optional[str] = Field(None, max_length=50)
+    service_date: Optional[str] = Field(None, max_length=50)
 
 
 class ClaimDetail(ClaimSummary):

@@ -5,7 +5,7 @@ import {
   generateAppeal, getClaim, getClaimAudit, listClaims, reanalyzeClaim,
 } from "../api";
 import { useAuth } from "../auth/AuthContext";
-import { Badge, ConfidenceMeter, ErrorBox, SectionHeader, Spinner } from "./ui";
+import { Badge, ErrorBox, RiskScoreMeter, SectionHeader, Spinner } from "./ui";
 import "./dashboard.css";
 
 const PAGE_SIZE = 10;
@@ -15,16 +15,21 @@ export function parseTs(value) {
   const s = String(value);
   return new Date(/[zZ]$|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
 }
-export const fmtTs = (value) => parseTs(value)?.toLocaleString() ?? "—";
+export const fmtTs = (value) => parseTs(value)?.toLocaleString() ?? "-";
 
 export function StatusPill({ status }) {
   return <span className={`status-pill status-pill--${status}`}>{status}</span>;
 }
 
 const ACTION_LABELS = {
+  "auth.register": "Account created",
+  "auth.login": "Signed in",
+  "auth.login_failed": "Failed sign-in",
+  "admin.seed_demo_data": "Demo data reset",
   "claim.created": "Claim uploaded",
   "claim.analyzed": "Analysis completed",
   "claim.analysis_failed": "Analysis failed",
+  "claim.updated": "Claim details corrected",
   "claim.reanalysis_requested": "Re-analysis requested",
   "appeal.requested": "Appeal requested",
   "appeal.generated": "Appeal letter generated",
@@ -144,12 +149,12 @@ export default function ClaimsDashboard({ onLoadClaim }) {
                 onKeyDown={(e) => e.key === "Enter" && setSelectedId(c.id)}
               >
                 <td>{c.id}{c.is_demo && <span className="demo-tag">demo</span>}</td>
-                <td>{c.payer ?? "—"}</td>
-                <td>{c.cpt_codes.join(", ") || "—"}</td>
-                <td>{c.classification?.replace(/_/g, " ") ?? "—"}</td>
-                <td>{c.risk_score != null ? <><Badge level={c.risk_level} /> {Math.round(c.risk_score)}</> : "—"}</td>
+                <td>{c.payer ?? "-"}</td>
+                <td>{c.cpt_codes.join(", ") || "-"}</td>
+                <td>{c.classification?.replace(/_/g, " ") ?? "-"}</td>
+                <td>{c.risk_score != null ? <><Badge level={c.risk_level} /> {Math.round(c.risk_score)}</> : "-"}</td>
                 <td><StatusPill status={c.status} /></td>
-                <td>{c.appeal_generated ? "✓" : "—"}</td>
+                <td>{c.appeal_generated ? "✓" : "-"}</td>
               </tr>
             ))}
           </tbody>
@@ -229,14 +234,14 @@ function ClaimDetail({ claimId, onClose, onLoadClaim, onChanged }) {
               ["Billed", claim.billed_amount], ["Denied", claim.denied_amount],
               ["Service date", claim.service_date], ["Reason", claim.denial_reason],
             ].map(([k, v]) => (
-              <div key={k}><dt>{k}</dt><dd>{v || "—"}</dd></div>
+              <div key={k}><dt>{k}</dt><dd>{v || "-"}</dd></div>
             ))}
           </dl>
 
           <h4 className="detail__h">Risk</h4>
           {claim.risk_score != null ? (
             <>
-              <ConfidenceMeter score={Math.round(claim.risk_score)} />
+              <RiskScoreMeter score={claim.risk_score} riskLevel={claim.risk_level} />
               {claim.risk_history[0] && (
                 <>
                   <ul className="detail__flags">
@@ -260,7 +265,7 @@ function ClaimDetail({ claimId, onClose, onLoadClaim, onChanged }) {
               {(latestAppeal.citations ?? []).length > 0 && (
                 <ul className="detail__cites">
                   {latestAppeal.citations.map((c, i) => (
-                    <li key={i}><strong>{c.source}</strong> — {String(c.text).slice(0, 220)}…</li>
+                    <li key={i}><strong>{c.source}</strong>: {String(c.text).slice(0, 220)}…</li>
                   ))}
                 </ul>
               )}

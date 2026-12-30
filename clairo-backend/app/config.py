@@ -46,7 +46,7 @@ if not _jwt_secret:
     # invalidates all sessions, and it's wrong for multi-instance setups.
     _jwt_secret = secrets.token_urlsafe(48)
     logger.critical(
-        "JWT_SECRET is not set — using an ephemeral secret. All logins will be "
+        "JWT_SECRET is not set, so a temporary secret is in use. All logins will be "
         "invalidated on restart. Set JWT_SECRET in production."
     )
 JWT_SECRET = _jwt_secret

@@ -36,7 +36,7 @@ export default function AppealLetterSection({
           Appeal Letter
         </h1>
         <p className="appeal-page__subtitle font-body">
-          Generate a payer-ready appeal and review the supporting coverage evidence in one place.
+          Draft an appeal and check the policy evidence behind it.
         </p>
       </header>
 

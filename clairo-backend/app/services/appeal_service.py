@@ -1,8 +1,9 @@
 import json
 import logging
-import re
 
 from app.services.groq_services import CHAT_MODEL, client
+from app.services.llm_json import parse_json_object, to_percent
+from app.services.payers import is_strict_payer
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,7 @@ def generate_appeal(
     policy_text = "\n\n".join([
         f"""
 SOURCE: {p['source']}
+POLICY ISSUED BY: {p.get('payer') or 'Unknown'}
 SECTION: Chunk {p['chunk_index']}
 
 CONTENT:
@@ -28,19 +30,22 @@ CONTENT:
 You are a senior revenue cycle management specialist writing a formal insurance appeal letter on behalf of a healthcare provider.
 
 TONE RULES (CRITICAL):
-- Professional, administrative, and evidence-based — not aggressive or consumer-facing
-- Never say "we demand" — always say "we respectfully request"
+- Professional, administrative, and evidence-based. Not aggressive or consumer-facing
+- Never say "we demand". Say "we respectfully request"
 - Never hedge: no "may be", "could be", "it appears", "although X is not listed"
 - State medical necessity as established fact grounded in claim data and policy
+- Write in plain, direct sentences. Do not use em dashes
 
 ANTI-HALLUCINATION RULES (CRITICAL):
 - ONLY reference clinical facts explicitly present in the CLAIM DATA below
 - DO NOT invent MRI findings, symptom descriptions, treatment history, or clinical details not in the claim
 - DO NOT invent policy names or coverage criteria not in the retrieved evidence
+- If a policy was issued by a different insurer than the claim's payer, name that insurer and cite it only as
+  supporting reference. Never present it as the payer's own policy
 - If clinical documentation is absent, write: "Additional supporting documentation, including [imaging reports / therapy records / physician notes], is available upon request"
 - Every factual claim must trace back to CLAIM DATA or RETRIEVED POLICY EVIDENCE
 
-LETTER STRUCTURE — follow this exactly:
+LETTER STRUCTURE (follow this exactly):
 1. Header block: RE: Appeal of Denied Claim, Patient ID, Date of Service, CPT Code, Payer
 2. Opening paragraph: identify the denied service and state you are appealing
 3. Policy Evidence section: quote the relevant retrieved policy language inline with source name
@@ -87,10 +92,10 @@ RETRIEVED POLICY EVIDENCE:
     except Exception as exc:
         logger.warning("Appeal generation LLM call failed: %s", exc)
         return {
-            "appeal_letter": "Unable to generate appeal letter — the AI model call failed. "
+            "appeal_letter": "Unable to generate the appeal letter because the AI model call failed. "
             "Please retry or review the claim manually.",
             "confidence_score": 0,
-            "confidence_rationale": "AI generation unavailable — manual review recommended.",
+            "confidence_rationale": "AI generation unavailable. Manual review recommended.",
             "generation_failed": True,
         }
 
@@ -98,85 +103,56 @@ RETRIEVED POLICY EVIDENCE:
 
     result = safe_json_parse(content)
 
-    # Force normalize confidence_score to 0–100 integer regardless of LLM format
-    score = result.get("confidence_score", 0)
-    if isinstance(score, float) and score <= 1.0:
-        score = int(score * 100)
-    result["confidence_score"] = int(score)
-
+    result["confidence_score"] = to_percent(result.get("confidence_score"))
     return result
 
 
 def safe_json_parse(text: str):
-
-    text = text.strip()
-
-    text = re.sub(r"```json", "", text)
-    text = re.sub(r"```", "", text)
-
-    try:
-        return json.loads(text)
-
-    except Exception:
-
+    data = parse_json_object(text)
+    letter = data.get("appeal_letter") if data else None
+    if not isinstance(letter, str) or not letter.strip():
         return {
             "appeal_letter": "Failed to generate appeal.",
             "confidence_score": 0,
-            "confidence_rationale": "JSON parsing failed.",
+            "confidence_rationale": "The AI response could not be read. Please try again.",
             "generation_failed": True,
         }
+    return data
+
 
 def get_appeal_viability(confidence_score: int, classification: str, payer: str) -> dict:
 
-    strict_payers = {"UHC", "Cigna", "Anthem"}
+    """Adjust the letter's confidence score for payer and denial type.
+
+    A rule of thumb for triage, not a prediction: CLAIRO has no outcome data.
+    """
     strong_categories = {"medical_necessity", "documentation_gap", "coding_mismatch"}
     weak_categories = {"timely_filing", "eligibility"}
 
     score = confidence_score
+    reasons = []
 
-    if payer in strict_payers:
+    if is_strict_payer(payer):
         score -= 10
+        reasons.append(f"{payer} is treated as a stricter payer (-10).")
     if classification in strong_categories:
         score += 5
+        reasons.append("This denial type can usually be answered with records or corrected codes (+5).")
     elif classification in weak_categories:
         score -= 15
+        reasons.append("Filing-deadline and eligibility denials are harder to reverse with clinical evidence (-15).")
 
     score = max(0, min(score, 100))
 
     if score >= 70:
-        strength = "Strong"
-        criteria_met = "4–5 of 5"
-        rationale = (
-            f"Documentation directly addresses {criteria_met} payer-required criteria. "
-            f"Policy citations are applicable and denial reason is addressable on appeal."
-        )
-        industry_context = (
-            "Appeals with direct policy citations overturn at 60–67% vs 39% industry average (AHA 2023)"
-        )
+        strength, advice = "Strong", "Check the citations, then send."
     elif score >= 45:
-        strength = "Moderate"
-        criteria_met = "2–3 of 5"
-        rationale = (
-            f"Documentation addresses {criteria_met} payer-required criteria. "
-            f"Additional supporting records would strengthen the appeal."
-        )
-        industry_context = (
-            "Partial-documentation appeals overturn at approximately 40–50% with supplemental records (AHA 2023)"
-        )
+        strength, advice = "Moderate", "More supporting records would strengthen the appeal."
     else:
-        strength = "Weak"
-        criteria_met = "fewer than 2 of 5"
-        rationale = (
-            f"Documentation addresses {criteria_met} payer-required criteria. "
-            f"Significant gaps exist; additional clinical records are required before submitting."
-        )
-        industry_context = (
-            "Appeals with incomplete documentation overturn at 20–30%; gather records before filing (AHA 2023)"
-        )
+        strength, advice = "Weak", "Gather more clinical records before sending."
 
     return {
         "appeal_strength": strength,
         "appeal_strength_score": score,
-        "appeal_strength_rationale": rationale,
-        "industry_context": industry_context
+        "appeal_strength_rationale": " ".join([*reasons, advice]),
     }

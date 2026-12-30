@@ -4,9 +4,15 @@ __pycache__/
 *.pyc
 clairo.db
 
-# Regenerated locally via `python run_ingest.py` — a binary vector index
-# doesn't belong in version control.
+# Policy search index and the embedding model it uses.
+# `python run_ingest.py` creates both.
 clairo-backend/chroma_db/
+clairo-backend/embedding_model/
+
+# Uploaded letters can contain patient data. Only the sample belongs here.
+clairo-backend/app/uploads/*
+!clairo-backend/app/uploads/sample-denial.pdf
+!clairo-backend/app/uploads/.gitkeep
 
 # InsForge & AI agent skills (local config, not for version control)
 .insforge

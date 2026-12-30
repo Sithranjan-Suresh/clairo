@@ -1,4 +1,4 @@
-import { Badge, ConfidenceMeter } from "../ui";
+import { Badge, RiskScoreMeter } from "../ui";
 import ClaimReviewPanel from "../saas/ClaimReviewPanel";
 import {
   formatLabel,
@@ -74,7 +74,7 @@ function OverviewTab({ uploadResult }) {
               label="Risk Score"
               value={
                 uploadResult.risk_score != null ? (
-                  <ConfidenceMeter score={uploadResult.risk_score} />
+                  <RiskScoreMeter score={uploadResult.risk_score} riskLevel={uploadResult.risk_level} />
                 ) : (
                   "Not available"
                 )
@@ -91,7 +91,7 @@ function OverviewTab({ uploadResult }) {
           <p className="claim-ws-assessment">
             {policyRetrieved
               ? `${policyCount} policy source${policyCount !== 1 ? "s" : ""} retrieved. Review documentation before generating appeal.`
-              : "Policy evidence not yet retrieved. Appeal generation pending until documentation and policy evidence are ready."}
+              : "No policy evidence yet. Open the Appeal Letter tab to find it."}
           </p>
         </SectionBlock>
       </div>
@@ -150,7 +150,7 @@ function ExtractedDataTab({
         {
           label: "Risk assessment",
           value: uploadResult.risk_score != null ? (
-            <ConfidenceMeter score={uploadResult.risk_score} />
+            <RiskScoreMeter score={uploadResult.risk_score} riskLevel={uploadResult.risk_level} />
           ) : (
             "Not available"
           ),
@@ -178,9 +178,7 @@ function ExtractedDataTab({
       {isEditingExtractedFields && (
         <ClaimReviewPanel
           uploadResult={uploadResult}
-          onUpdateClaim={(data) => {
-            onUpdateClaim?.(data);
-          }}
+          onUpdateClaim={onUpdateClaim}
         />
       )}
 
@@ -215,7 +213,10 @@ function DocumentationTab({ uploadResult }) {
         <span className="claim-ws-docs__strength-note">{strength.note}</span>
       </div>
 
-      <h4 className="claim-ws-docs__heading">Required Documentation</h4>
+      <h4 className="claim-ws-docs__heading">Documents to gather</h4>
+      <p className="claim-ws-assessment">
+        CLΔIRO only reads the denial letter, so check these against your own records.
+      </p>
       <ul className="claim-doc-checklist">
         {DOCUMENTATION_ITEMS.map((item) => (
           <li key={item.id} className="claim-doc-checklist__item">

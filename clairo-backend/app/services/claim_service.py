@@ -34,11 +34,11 @@ JOB_APPEAL = "generate_appeal"
 
 
 class RetryableJobError(Exception):
-    """Transient failure (e.g. LLM provider hiccup) — the queue retries with backoff."""
+    """Transient failure (e.g. the LLM provider is down). The queue retries with backoff."""
 
 
 class PermanentJobError(Exception):
-    """Won't succeed on retry (e.g. unreadable PDF) — fail the job immediately."""
+    """Won't succeed on retry (e.g. unreadable PDF), so the job fails immediately."""
 
 
 # --------------------------------------------------------------------------- upload
@@ -87,12 +87,36 @@ def create_claim_from_upload(
         db.commit()
     except Exception:
         db.rollback()
-        os.path.exists(path) and os.remove(path)   # don't orphan the file
+        if os.path.exists(path):   # don't orphan the file
+            os.remove(path)
         raise
     return claim, job
 
 
+def update_claim(db: Session, claim: DenialClaim, user: User, changes: dict,
+                 request: Optional[Request] = None) -> DenialClaim:
+    """Save a user's corrections so the appeal is written from the corrected claim."""
+    if "cpt_codes" in changes:
+        codes = [c.strip() for c in (changes["cpt_codes"] or []) if c.strip()]
+        changes["cpt_codes"] = ", ".join(codes) or None
+    changed = []
+    for field, value in changes.items():
+        value = value or None
+        if getattr(claim, field) != value:
+            setattr(claim, field, value)
+            changed.append(field)
+    if changed:
+        # Field names only: the audit log shouldn't hold a second copy of patient data.
+        audit_service.record(db, "claim.updated", user=user, entity_type="claim",
+                             entity_id=claim.id, details={"fields": sorted(changed)}, request=request)
+        db.commit()
+    return claim
+
+
 def enqueue_analysis(db: Session, claim: DenialClaim, user: User, request: Optional[Request] = None) -> Job:
+    pending = jobs_repo.get_active(db, JOB_ANALYZE, claim.id)
+    if pending:   # double-click or second tab: don't pay for the same LLM calls twice
+        return pending
     claim.status = STATUS_ANALYZING
     claim.error_message = None
     job = jobs_repo.enqueue(db, JOB_ANALYZE, claim_id=claim.id, user_id=user.id,
@@ -104,6 +128,9 @@ def enqueue_analysis(db: Session, claim: DenialClaim, user: User, request: Optio
 
 
 def enqueue_appeal(db: Session, claim: DenialClaim, user: User, request: Optional[Request] = None) -> Job:
+    pending = jobs_repo.get_active(db, JOB_APPEAL, claim.id)
+    if pending:
+        return pending
     job = jobs_repo.enqueue(db, JOB_APPEAL, claim_id=claim.id, user_id=user.id,
                             max_attempts=JOB_MAX_ATTEMPTS)
     audit_service.record(db, "appeal.requested", user=user, entity_type="claim",
@@ -137,8 +164,13 @@ def analyze_claim(db: Session, claim_id: int) -> dict:
     structured = cache.get("analysis", doc.sha256)
     cache_hit = structured is not None
     if not cache_hit:
+        path = os.path.join(UPLOAD_FOLDER, doc.stored_filename)
+        if not os.path.exists(path):
+            raise PermanentJobError(
+                "The uploaded file is no longer on the server. Please upload the PDF again."
+            )
         try:
-            text = extract_text_from_pdf(os.path.join(UPLOAD_FOLDER, doc.stored_filename))
+            text = extract_text_from_pdf(path)
         except Exception as exc:
             raise PermanentJobError(
                 "Could not read this file as a PDF. It may be corrupted or password-protected."

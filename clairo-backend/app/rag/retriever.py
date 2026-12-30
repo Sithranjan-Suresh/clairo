@@ -1,49 +1,12 @@
+import functools
 import re
 
 from app.cache import cached
 from app.config import CACHE_TTL_RETRIEVAL
 from app.rag.embedder import get_embedding
 from app.rag.vectorstore import collection
+from app.services.payers import normalize_payer
 
-
-# CHANGED: expanded alias table — handles case, spacing, punctuation variants
-PAYER_ALIASES = {
-    "uhc": "uhc",
-    "unitedhealthcare": "uhc",
-    "unitedhealth": "uhc",
-    "united health": "uhc",
-    "united healthcare": "uhc",
-    "united health care": "uhc",
-    "united": "uhc",
-    "uhg": "uhc",
-    "aetna": "aetna",
-    "cvs aetna": "aetna",
-    "cvs health": "aetna",
-    "bcbs": "bcbs",
-    "bluecross": "bcbs",
-    "blue cross": "bcbs",
-    "blue cross blue shield": "bcbs",
-    "anthem": "bcbs",
-    "elevance": "bcbs",
-    "cigna": "cigna",
-    "cigna healthspring": "cigna",
-    "evernorth": "cigna",
-    "humana": "humana",
-    "medicare": "medicare",
-    "chpw": "chpw",
-    "community health plan": "chpw",
-    "centene": "centene",
-    "health net": "centene",
-    "molina": "molina",
-    "molina healthcare": "molina",
-    "kaiser": "kaiser",
-    "kaiser permanente": "kaiser",
-    "excellus": "excellus_bcbs",
-    "excellus bcbs": "excellus_bcbs",
-    "excellus bluecross": "excellus_bcbs",
-    "arkansas bcbs": "arkansas_bcbs",
-    "arkansas blue cross": "arkansas_bcbs",
-}
 
 DENIAL_QUERY_TEMPLATES = {
     "medical_necessity": (
@@ -72,13 +35,7 @@ DENIAL_QUERY_TEMPLATES = {
 }
 
 
-# CHANGED: strips punctuation before alias lookup so "UnitedHealthCare" == "unitedhealthcare"
-def normalize_payer(payer: str) -> str:
-    key = payer.lower().strip()
-    key = re.sub(r"[^a-z0-9 ]", "", key).strip()
-    return PAYER_ALIASES.get(key, key)
-
-# CHANGED: converts raw ingestion paths like "app/data/policies/aetna_medical_necessity.pdf"
+# Converts raw ingestion paths like "app/data/policies/aetna_medical_necessity.pdf"
 # into a human-readable label like "Aetna Medical Necessity" for display in the UI.
 def clean_source_label(source: str) -> str:
     if not source:
@@ -90,12 +47,14 @@ def clean_source_label(source: str) -> str:
     return name.title() if name else "Unknown Policy"
 
 def build_enriched_query(payer: str, cpt: str, denial_reason: str, classification: str = None) -> str:
-    base = f"CPT code {cpt} {payer} coverage policy medical necessity criteria clinical indications"
+    # The denial reason goes first: it usually names the procedure in words, which
+    # is what the embedding can match on. A bare CPT number means little to it.
+    base = f"{denial_reason} CPT code {cpt} {payer} coverage policy medical necessity criteria clinical indications"
 
     if classification and classification in DENIAL_QUERY_TEMPLATES:
         base += " " + DENIAL_QUERY_TEMPLATES[classification]
     else:
-        base += f" {denial_reason} documentation requirements coverage criteria indications"
+        base += " documentation requirements coverage criteria indications"
 
     return base
 
@@ -106,7 +65,7 @@ def score_chunk_relevance(chunk_text: str, cpt: str, denial_reason: str) -> int:
     cpt_lower = cpt.lower()
     denial_lower = denial_reason.lower()
 
-    if cpt_lower in text_lower:
+    if cpt_lower and cpt_lower in text_lower:
         score += 3
     if "medical necessity" in text_lower or "medically necessary" in text_lower:
         score += 3
@@ -134,35 +93,55 @@ def score_chunk_relevance(chunk_text: str, cpt: str, denial_reason: str) -> int:
     return score
 
 
+# Large enough that another insurer's policy only outranks the claim's own insurer
+# when it is a much better match for the procedure.
+PAYER_MATCH_BONUS = 6
+
+
+@functools.lru_cache(maxsize=1)
+def _index_payer_labels() -> dict:
+    """{normalized payer: [labels used in the index]}. The index is read-only at runtime."""
+    labels: dict = {}
+    for meta in collection.get(include=["metadatas"]).get("metadatas") or []:
+        label = (meta or {}).get("payer")
+        if label and label not in labels.setdefault(normalize_payer(label), []):
+            labels[normalize_payer(label)].append(label)
+    return labels
+
+
+def _search(embedding: list, limit: int, payer_labels: list | None = None) -> list:
+    where = {"payer": {"$in": payer_labels}} if payer_labels else None
+    results = collection.query(query_embeddings=[embedding], n_results=limit, where=where)
+    documents = (results.get("documents") or [[]])[0]
+    metadatas = (results.get("metadatas") or [[]])[0]
+    return list(zip(documents, metadatas, strict=False))
+
+
 def _retrieve_policy(payer: str, query: str, top_k: int = 3, classification: str = None, cpt: str = "", denial_reason: str = "") -> list:
 
     normalized_payer = normalize_payer(payer)
 
-    if cpt and denial_reason:
+    if cpt or denial_reason:   # a letter with no CPT code still has a reason to search on
         enriched_query = build_enriched_query(payer, cpt, denial_reason, classification)
     else:
         enriched_query = query
 
     query_embedding = get_embedding(enriched_query)
+    fetch_k = max(top_k * 4, 20)
 
-    fetch_k = min(top_k * 4, 20)
-
-    results = collection.query(
-        query_embeddings=[query_embedding],
-        n_results=fetch_k
-    )
-
-    documents = results.get("documents", [[]])[0]
-    metadatas = results.get("metadatas", [[]])[0]
-
-    if not documents:
+    # Search the payer's own policies as well as the whole index: with one global
+    # search, a payer with few documents can be crowded out by everyone else's.
+    candidates = _search(query_embedding, fetch_k)
+    payer_labels = _index_payer_labels().get(normalized_payer) if normalized_payer else None
+    if payer_labels:
+        candidates += _search(query_embedding, fetch_k, payer_labels)
+    if not candidates:
         return []
 
     scored = []
-    for doc, meta in zip(documents, metadatas, strict=False):
-        # CHANGED: also boost score if the chunk's payer matches the normalized request payer
+    for doc, meta in candidates:
         chunk_payer = normalize_payer(meta.get("payer", ""))
-        payer_match_bonus = 2 if chunk_payer == normalized_payer else 0
+        payer_match_bonus = PAYER_MATCH_BONUS if chunk_payer == normalized_payer else 0
 
         relevance_score = score_chunk_relevance(
             chunk_text=doc,

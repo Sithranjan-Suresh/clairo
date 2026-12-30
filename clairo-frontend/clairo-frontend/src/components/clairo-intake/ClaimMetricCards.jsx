@@ -9,7 +9,7 @@ const METRICS = [
   {
     id: "revenue",
     label: "Recoverable Revenue",
-    sub: "Estimated denied amount available for appeal",
+    sub: "The most an appeal could recover",
     getValue: (ur) => deriveRecoverableAmount(ur?.structured_claim),
     getDetail: (ur) => {
       const claim = ur?.structured_claim ?? {};
@@ -17,9 +17,9 @@ const METRICS = [
         { label: "Billed Amount", value: formatCurrency(claim.billed_amount) },
         { label: "Denied Amount", value: formatCurrency(claim.denied_amount) },
         {
-          label: "Recovery explanation",
+          label: "How this is worked out",
           value:
-            "Recoverable revenue reflects the denied portion eligible for appeal based on extracted financial fields.",
+            "The denied amount in the letter, or the billed amount if no denied amount was found. It assumes a full reversal.",
         },
       ];
     },
@@ -28,7 +28,7 @@ const METRICS = [
   {
     id: "readiness",
     label: "Appeal Readiness",
-    sub: "Improves after policy evidence is retrieved",
+    sub: "Goes up once policy evidence is found",
     getValue: (ur) => deriveAppealReadiness(ur),
     getDetail: (ur) => {
       const missing = [];
@@ -43,13 +43,13 @@ const METRICS = [
           label: "Status",
           value: missing.length
             ? `Pending: ${missing.join(", ")}`
-            : "Ready for appeal generation review",
+            : "Ready to draft",
         },
         {
           label: "Next step",
           value: policyDone
-            ? "Review documentation checklist, then generate appeal draft."
-            : "Retrieve policy evidence to strengthen appeal readiness.",
+            ? "Check the documents list, then draft the appeal."
+            : "Find policy evidence for this claim.",
         },
       ];
     },
@@ -64,7 +64,7 @@ const METRICS = [
   {
     id: "policy",
     label: "Policy Matches",
-    sub: "Relevant payer policy sources found",
+    sub: "Policy sections found for this claim",
     getValue: (ur) => {
       const count = ur?.policy_matches_count;
       if (count != null) return String(count);
@@ -77,12 +77,12 @@ const METRICS = [
         {
           label: "Retrieval status",
           value: retrieved
-            ? `${count} policy source${count !== 1 ? "s" : ""} on file`
-            : "No payer policy evidence retrieved yet",
+            ? `${count} policy section${count !== 1 ? "s" : ""} on file`
+            : "No policy evidence yet",
         },
         {
           label: "Source",
-          value: ur?.policy_source ?? "Open Policy Evidence tab to retrieve citations",
+          value: ur?.policy_source ?? "Open the Appeal Letter tab to find citations",
         },
       ];
     },
@@ -98,7 +98,7 @@ const METRICS = [
     sub: (ur) =>
       ur?.risk_score != null
         ? `Risk score: ${Math.round(ur.risk_score)}%`
-        : "Risk assessment from denial classification",
+        : "Not scored yet",
     getValue: (ur) => formatLabel(ur?.risk_level) || "Pending",
     getDetail: (ur) => [
       { label: "Denial category", value: formatLabel(ur?.classification) },

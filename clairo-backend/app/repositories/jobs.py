@@ -40,6 +40,16 @@ def get(db: Session, job_id: str) -> Optional[Job]:
     return db.get(Job, job_id)
 
 
+def get_active(db: Session, job_type: str, claim_id: int) -> Optional[Job]:
+    """A queued or running job of this type for the claim, if there is one."""
+    return db.scalar(
+        select(Job).where(
+            Job.type == job_type, Job.claim_id == claim_id,
+            Job.status.in_((JOB_QUEUED, JOB_RUNNING)),
+        ).order_by(Job.created_at.desc()).limit(1)
+    )
+
+
 def claim_next(db: Session) -> Optional[Job]:
     """Atomically take the oldest runnable job and mark it running."""
     job = db.scalar(
@@ -81,10 +91,15 @@ def mark_failed(db: Session, job: Job, error: str) -> None:
 
 
 def requeue_stale(db: Session, older_than: timedelta = timedelta(minutes=10)) -> int:
-    """A worker that died mid-job leaves it 'running' forever; put those back."""
+    """A worker that died mid-job leaves it 'running' forever; put those back.
+
+    Jobs that already used all their attempts are left for `exhausted_stale`,
+    otherwise one that kills its worker every time would be retried forever.
+    """
     cutoff: datetime = utcnow() - older_than
     stale = db.scalars(
-        select(Job).where(Job.status == JOB_RUNNING, Job.started_at < cutoff)
+        select(Job).where(Job.status == JOB_RUNNING, Job.started_at < cutoff,
+                          Job.attempts < Job.max_attempts)
         .with_for_update(skip_locked=True)
     ).all()
     for job in stale:
@@ -92,3 +107,12 @@ def requeue_stale(db: Session, older_than: timedelta = timedelta(minutes=10)) ->
         job.error = "worker lost; requeued"
     db.commit()
     return len(stale)
+
+
+def exhausted_stale(db: Session, older_than: timedelta = timedelta(minutes=10)) -> list[Job]:
+    """Jobs whose worker died on the last allowed attempt."""
+    return list(db.scalars(
+        select(Job).where(Job.status == JOB_RUNNING, Job.started_at < utcnow() - older_than,
+                          Job.attempts >= Job.max_attempts)
+        .with_for_update(skip_locked=True)
+    ).all())

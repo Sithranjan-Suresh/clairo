@@ -38,7 +38,7 @@ export default function AuthScreen() {
     <div className="auth-screen">
       <form className="auth-card glass-panel" onSubmit={submit} noValidate>
         <div className="auth-card__brand font-display"><BrandMark /></div>
-        <p className="auth-card__tagline">Denial intelligence for revenue-cycle teams</p>
+        <p className="auth-card__tagline">Turn insurance denials into draft appeals</p>
 
         <div className="auth-tabs" role="tablist">
           {["login", "register"].map((m) => (
@@ -77,8 +77,8 @@ export default function AuthScreen() {
 
         <p className="auth-note">
           {isLogin
-            ? "New here? Create an account — it takes a few seconds."
-            : "Demo data is shared with every account so dashboards are never empty."}
+            ? "New here? Create an account to try it."
+            : "Every account can see the shared demo claims. Don't upload real patient data."}
         </p>
       </form>
     </div>

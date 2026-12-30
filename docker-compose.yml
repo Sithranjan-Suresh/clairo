@@ -1,4 +1,4 @@
-# CLAIRO — full local stack: Postgres, Redis, API, background worker, frontend.
+# CLAIRO full local stack: Postgres, Redis, API, background worker, frontend.
 #
 #   cp .env.example .env      # add your GROQ_API_KEY (everything else has dev defaults)
 #   docker compose up --build

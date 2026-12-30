@@ -21,14 +21,14 @@ MAX_AUDIO_BYTES = 20 * 1024 * 1024  # 20 MB
 
 @router.post("/process")
 @limiter.limit("10/minute")
-async def process_voice(
+def process_voice(
     request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
 
-    audio_bytes = await file.read()
+    audio_bytes = file.file.read(MAX_AUDIO_BYTES + 1)
     if len(audio_bytes) > MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="Audio file too large (max 20 MB).")
     if not audio_bytes:
@@ -36,7 +36,7 @@ async def process_voice(
 
     try:
         # Step 1: Transcribe
-        transcript = transcribe_audio(audio_bytes, filename=file.filename)
+        transcript = transcribe_audio(audio_bytes, filename=file.filename or "audio.wav")
 
         # Step 2: Parse intent
         intent_data = parse_voice_intent(transcript)
@@ -79,7 +79,10 @@ async def process_voice(
             "transcript": transcript,
             "intent": intent,
             "result": stats,
-            "voice_response": f"Your practice has processed {stats['total_denials_processed']} denials with a denial rate of {stats['practice_denial_rate']}, compared to the industry average of {stats['industry_denial_rate']}."
+            "voice_response": (
+                f"You have {stats['total_denials_processed']} denials worth "
+                f"{stats['total_denied_revenue']}, and {stats['appeals_generated']} appeals drafted."
+            ),
         }
 
     else:

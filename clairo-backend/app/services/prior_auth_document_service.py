@@ -64,6 +64,10 @@ def extract_text_from_docx(file_path: str) -> str:
     return " ".join(parts)
 
 
+class UnsupportedDocument(ValueError):
+    """The message is safe to show to the user."""
+
+
 def extract_document_text(
     file_path: str,
     filename: str,
@@ -96,12 +100,14 @@ def extract_document_text(
             raise pdf_error
     if ext == ".txt":
         return extract_text_from_txt(file_path)
-    if ext in (".docx", ".doc"):
+    if ext == ".doc":
+        raise UnsupportedDocument("old .doc files can't be read; save it as .docx or PDF")
+    if ext == ".docx":
         return extract_text_from_docx(file_path)
-    raise ValueError(f"Unsupported file type: {ext or 'unknown'}")
+    raise UnsupportedDocument(f"unsupported file type {ext or '(none)'}; use PDF, DOCX or TXT")
 
 
-async def process_uploaded_documents(files: List[UploadFile]) -> tuple[List[dict], List[str]]:
+def process_uploaded_documents(files: List[UploadFile]) -> tuple[List[dict], List[str]]:
     """
     Process uploaded files into structured document records.
     Returns (documents, warnings).
@@ -119,7 +125,7 @@ async def process_uploaded_documents(files: List[UploadFile]) -> tuple[List[dict
         suffix = os.path.splitext(filename)[1] or ".pdf"
 
         try:
-            content = await upload.read()
+            content = upload.file.read()
             if not content:
                 warnings.append(f"{filename}: file was empty.")
                 continue
@@ -131,7 +137,7 @@ async def process_uploaded_documents(files: List[UploadFile]) -> tuple[List[dict
             total_bytes += len(content)
             if total_bytes > MAX_TOTAL_BYTES:
                 warnings.append(
-                    f"{filename}: skipped — total upload size exceeds the 40 MB limit."
+                    f"{filename}: skipped because the upload is over the 40 MB total limit."
                 )
                 continue
 
@@ -147,8 +153,8 @@ async def process_uploaded_documents(files: List[UploadFile]) -> tuple[List[dict
                 )
                 preview = (text or "").strip()[:PREVIEW_CHARS]
                 if not preview:
-                    warnings.append(f"{filename}: no readable text extracted.")
-                    preview = "[No readable text found in document]"
+                    warnings.append(f"{filename}: no readable text found (scanned files aren't supported).")
+                    continue
 
                 documents.append(
                     {
@@ -167,9 +173,11 @@ async def process_uploaded_documents(files: List[UploadFile]) -> tuple[List[dict
             finally:
                 if os.path.exists(tmp_path):
                     os.remove(tmp_path)
-        except Exception as exc:
+        except UnsupportedDocument as exc:
+            warnings.append(f"{filename}: {exc}.")
+        except Exception:
             logger.exception("Prior auth extraction failed for %s", filename)
-            warnings.append(f"{filename}: extraction failed — {exc}")
+            warnings.append(f"{filename}: could not be read. It may be corrupted or password-protected.")
 
     return documents, warnings
 
@@ -226,8 +234,8 @@ def fallback_pa_packet(
         warning_note = " Processing warnings: " + "; ".join(warnings)
     if groq_error:
         # The real vendor/model error is already logged server-side
-        # (logger.exception in the caller) — never put raw exception text
-        # in a field a biller or physician reads directly.
+        # (logger.exception in the caller). Never put raw exception text
+        # in a field a biller or physician reads.
         warning_note += " The AI review service was temporarily unavailable."
     if raw:
         warning_note += " Model output could not be parsed."
@@ -235,7 +243,7 @@ def fallback_pa_packet(
     return {
         "pa_required": "unknown",
         "confidence": 0,
-        "requested_service_summary": f"Prior authorization review for {payer} — CPT {', '.join(cpt_codes) or 'N/A'}.",
+        "requested_service_summary": f"Prior authorization review for {payer}, CPT {', '.join(cpt_codes) or 'N/A'}.",
         "medical_necessity_summary": "Unable to generate a structured summary. Please review uploaded documents manually.",
         "policy_requirements": [],
         "documentation_present": [],

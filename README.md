@@ -1,228 +1,220 @@
-# CLΔIRO — Denial Intelligence Platform
+# CLΔIRO
 
-> AI-assisted insurance denial management: upload a denial, get a risk score, payer-policy evidence, and a citation-grounded appeal letter — as a production-style full-stack system with auth, a queued AI pipeline, an audit trail, and CI/CD.
+CLAIRO helps a medical practice respond to denied insurance claims. Upload a denial letter as a PDF and it pulls out the claim details, scores the denial risk, finds the insurer's policy, and drafts an appeal letter that cites it. A person reviews the letter before it goes out.
 
-**Live demo:** [clairo-claims.vercel.app](https://clairo-claims.vercel.app) · API: [clairo-4bgp.onrender.com](https://clairo-4bgp.onrender.com) ([Swagger](https://clairo-4bgp.onrender.com/docs))
+**[Try the live demo](https://clairo-claims.vercel.app)** or read the [API docs](https://clairo-4bgp.onrender.com/docs). Both run on free hosting. The API goes to sleep when nobody is using it, so the first request can take up to a minute. Every account can see the shared demo claims.
 
-> Free-tier hosting: the API sleeps after ~15 min idle, so the first request can take 30–60 s to wake it. Sign-up takes seconds; shared demo data is visible to every account.
-
----
-
-## Architecture
-
-```
-                         ┌────────────────────┐
-                         │  React 19 client   │  JWT in Authorization header
-                         └─────────┬──────────┘
-                                   │ HTTPS
-                         ┌─────────▼──────────┐
-                         │   FastAPI  (REST)  │  routes → services → repositories → models
-                         │  auth · RBAC · rate│  request-id · JSON logs · /metrics
-                         │  limits · audit    │
-                         └──┬──────┬───────┬──┘
-              enqueue job   │      │       │  cache / rate-limit counters
-            ┌───────────────▼┐  ┌──▼────┐ ┌▼────────────────────┐
-            │   PostgreSQL    │  │Chroma │ │ Redis (optional) or │
-            │ users · claims  │  │ index │ │ in-process fallback │
-            │ documents ·     │  └──▲────┘ └─────────────────────┘
-            │ appeals · risk  │     │ retrieval
-            │ history · audit │  ┌──┴─────────────────────────────┐
-            │ jobs · policies │◄─┤ Background worker (thread or    │
-            └─────────────────┘  │ separate process, SKIP LOCKED)  │
-                                 │ PDF → extract → classify → score│
-                                 │ → RAG → appeal  (Groq LLM)      │
-                                 └─────────────────────────────────┘
-```
-
-**Why a Postgres-backed queue instead of Celery/Redis?** Jobs are rows in a `jobs` table claimed with `SELECT … FOR UPDATE SKIP LOCKED`: transactional with the claim they belong to, durable across restarts, and zero extra infrastructure — which keeps the whole system deployable on free tiers. Workers run as an in-process thread by default and as a dedicated container under Docker Compose; both can run at once without double-processing. Redis is used where it earns its keep (shared cache + shared rate-limit counters) and is optional.
+Built by a team of two. [Sithranjan Suresh](https://github.com/Sithranjan-Suresh) did the backend.
 
 ## What it does
 
-| Area | Details |
-|---|---|
-| **Claim pipeline** | Upload a denial PDF → PyMuPDF text → LLM structured extraction → denial classification → hybrid risk score (rules 0–60 + LLM documentation review 0–40) → stored with a full score history |
-| **Appeal letters** | RAG over 20+ real payer policy PDFs (ChromaDB, ONNX MiniLM embeddings, sentence-aware chunking with overlap, keyword rerank, payer-alias normalization) → grounded, citation-bearing letter with a confidence score; PDF export |
-| **Prior-auth pre-check** | Per-requirement checklist against the retrieved payer policy, from clinical notes and/or uploaded documents |
-| **Claims workspace** | Server-side search / filter / sort / pagination, live status while jobs run, risk breakdown + history, appeal + citations, per-claim audit timeline |
-| **Policy library** | Browse indexed policies by payer; semantic search across them |
-| **Analytics** | Denials by payer, CPT code, denial type and month vs industry benchmarks |
-| **Voice** | Whisper transcription → intent → routed action |
-| **MCP server** | 7 tools so an AI agent can run the denial→appeal workflow (see below) |
-| **Admin** | Audit log of every action, `/metrics`, demo-data reseed |
+- **Denial letters:** reads the PDF, extracts the payer, patient ID, procedure codes, amounts and denial reason, and sorts the denial into one of six types. You can correct any field, and later appeals use your corrections.
+- **Risk score:** 0 to 100. Up to 60 points come from fixed rules (prior authorization, code bundling, stricter payers, incomplete notes) and up to 40 from a language model's review of the documentation. If the model is unavailable, the claim gets a neutral 20 of 40 and a note asking for manual review.
+- **Appeal letters:** drafted from the claim and the policy sections it retrieved, with the sources listed. You can edit the letter and export it as a PDF.
+- **Prior authorization:** compares clinical notes or uploaded documents with the payer's policy and lists which requirements are met, missing or unclear.
+- **Claims:** search, filter and sort, with each claim's risk history, letters and activity.
+- **Policies:** browse the indexed policies or search them by meaning.
+- **Analytics:** denials by payer, procedure, type and month, plus the total denied.
+- **Voice API:** transcribes a spoken request, then scores a claim or reads back your totals.
+- **MCP server:** seven tools that let an AI agent run the same steps.
+- **Admin:** an audit log, metrics and a demo data reset.
 
-## Engineering highlights
+## How it works
 
-- **Auth & RBAC** — bcrypt (SHA-256 pre-hash so long passphrases stay fully significant), JWT access tokens, `user`/`admin` roles. Admins exist only via `ADMIN_EMAIL`/`ADMIN_PASSWORD` env bootstrap — self-registration can never mint one. Login failures are indistinguishable and timing-equalized (no account enumeration). Users see their own claims plus shared demo data; other tenants' claims are 404, and the LLM prompts are built only from data the caller may see.
-- **PostgreSQL schema** — `users, denial_claims, documents, appeals, risk_scores, audit_logs, jobs, payer_policies` with foreign keys, composite indexes for the hot query paths, and transactional writes (claim + document + job + audit row commit together; a failed commit also removes the saved file).
-- **Migrations** — Alembic, applied automatically at startup. The baseline is idempotent so it adopts the already-live `denial_claims` table without touching its rows; a test migrates a legacy-schema database and asserts rows survive, and another fails if models and migrations drift.
-- **Reliability** — job retries with exponential backoff (5 s → 10 s → 20 s), permanent-vs-transient error classes, stale-job recovery if a worker dies, terminal `failed` state with a user-visible reason and a one-click re-analyze.
-- **Caching** — retrieval results and per-document extraction (keyed by SHA-256, so re-uploading the same PDF skips the LLM call). Redis outage degrades to a cache miss, never an error.
-- **Observability** — structured JSON logs with request IDs (also stored on audit rows), Prometheus metrics for HTTP latency/status by *route template*, LLM latency/outcome per task, job outcomes and cache hit/miss, `/health` with a DB check.
-- **Safety** — per-user rate limits (per IP when anonymous, using the real client IP behind the proxy), strict upload validation (type, magic bytes, size, server-generated filenames), request-size guard, security headers, no raw vendor/model errors in user-facing fields, XSS-escaped print view.
-- **Model deprecation resilience** — the LLM model id lives in one constant (`GROQ_CHAT_MODEL` overrides it). Groq retiring a model once took every AI feature down in production; the fix and the regression tests came out of a live end-to-end test pass.
+```
+React client  --HTTPS + JWT-->  FastAPI
+                                  |-- PostgreSQL: users, claims, documents, appeals,
+                                  |               risk history, audit log, jobs, policies
+                                  |-- Chroma: policy search index
+                                  |-- Redis (optional): cache and rate-limit counters
 
-### Measured: retrieval cache
+Background worker, for each job in PostgreSQL:
+  PDF -> extract -> classify -> score
+  claim -> find policy sections -> draft appeal
+```
 
-`python clairo-backend/scripts/benchmark_cache.py` on the real policy index (60 distinct payer/CPT/reason lookups, in-process cache, developer laptop):
+### Background jobs
+
+Uploads and appeals call a language model, so they run in the background while the client polls for the result. Jobs are rows in PostgreSQL, claimed with `SELECT ... FOR UPDATE SKIP LOCKED`, so several workers can share the queue without taking the same job. A job is saved in the same transaction as its claim, and the queue needs no extra service.
+
+Temporary failures get two more tries, after 5 and 10 seconds. Permanent ones, such as an unreadable PDF, fail right away with a reason the user can see. If a worker dies mid-job, another picks the job up. A job that keeps killing its worker is eventually marked as failed.
+
+By default the worker is a thread inside the API process. Docker Compose runs it as a separate container.
+
+### Finding the right policy
+
+The index holds 22 policy PDFs, split into overlapping chunks of whole sentences and embedded with MiniLM. A search looks through the claim's own payer first, along with the general policies, then ranks the results by meaning and shared keywords. "UnitedHealthcare", "United Healthcare" and "UHC" all count as the same payer. If a payer has no indexed policy, CLAIRO may use another insurer's, and the prompt tells the model to name that insurer.
+
+I haven't formally evaluated retrieval quality. A spot check of ten claims returned the claim's own payer for all nine whose payer is indexed.
+
+### Accounts and access
+
+Passwords are hashed with bcrypt, and logins use JWTs. Users see their own claims and the demo claims. Another user's claim returns a 404. The only admin is the one set through environment variables, so nobody can sign up as an admin.
+
+### Fitting in 512 MB
+
+The first version used `sentence-transformers`, which loads PyTorch, and it ran out of memory on a 512 MB server. The ONNX build of the same MiniLM model produces the same 384-number vectors without PyTorch. In a Linux container, the API uses about 240 MB after startup and about 370 MB once it has run searches.
+
+### Speed of policy search
+
+`scripts/benchmark_cache.py` runs 60 different lookups on the real index, once with an empty cache and once with a full one. In a cloud Linux container:
 
 | | mean | median | p95 |
 |---|---|---|---|
-| cold (embed query + vector scan) | 323.5 ms | 305.2 ms | 517.1 ms |
-| warm (cache hit) | 0.02 ms | 0.02 ms | 0.04 ms |
+| empty cache | 49.9 ms | 45.8 ms | 53.4 ms |
+| cached in memory | 0.01 ms | 0.01 ms | 0.04 ms |
 
-Redis adds one network round-trip per hit, so expect low single-digit milliseconds there; the benchmark uses whichever backend `REDIS_URL` selects.
+With Redis, each cached lookup also costs a network round trip. If Redis goes down, the API carries on without the cache.
+
+### Migrations, logs and limits
+
+- Alembic migrations run at startup. Tests cover upgrading an old database without losing rows, and fail if the models and migrations disagree.
+- Logs are JSON with a request ID. `/metrics` has Prometheus metrics for requests, model calls, jobs and the cache.
+- Uploads are checked for type, contents and size, then saved under a generated name.
+- Errors from outside services are logged, and users see a plain message instead.
 
 ## Tech stack
 
-| Layer | Technology |
+| Layer | Tools |
 |---|---|
-| Frontend | React 19, Vite, Recharts, Tailwind 4, Framer Motion |
-| API | FastAPI, SQLAlchemy 2, Pydantic 2, slowapi, PyJWT, bcrypt |
-| Data | PostgreSQL ([InsForge](https://insforge.dev) managed; SQLite fallback), Alembic, ChromaDB |
-| AI | Groq — `openai/gpt-oss-120b` (chat), Whisper large-v3 (voice); ChromaDB's ONNX MiniLM-L6-v2 embedder (deliberately not PyTorch — see below) |
-| Infra | Docker Compose, GitHub Actions, Render + Vercel |
-| Quality | pytest (120 tests, run against SQLite *and* Postgres in CI), ruff, ESLint |
-
-**Why ONNX embeddings, not sentence-transformers?** Same model, same 384-d vectors, but `sentence-transformers` drags in PyTorch (300–500 MB resident), which got the service OOM-killed on a 512 MB instance. Measured now: ~146 MB after import, ~218 MB after startup with the worker running and the embedder loaded.
+| Frontend | React 19, Vite, Tailwind 4, Recharts, Three.js |
+| API | FastAPI, SQLAlchemy 2, Pydantic 2, slowapi |
+| Data | PostgreSQL (hosted by [InsForge](https://insforge.dev), with SQLite for local use), Alembic, ChromaDB |
+| AI | Groq: `openai/gpt-oss-120b` for text, Whisper large-v3 for voice. MiniLM-L6-v2 on ONNX for search |
+| Hosting | Render, Vercel, Docker Compose |
+| Checks | pytest, ruff, ESLint, GitHub Actions |
 
 ## Run it
 
-### Docker (recommended — Postgres, Redis, API, worker, frontend)
+### With Docker
 
 ```bash
-cp .env.example .env            # add GROQ_API_KEY; optionally ADMIN_EMAIL / ADMIN_PASSWORD / JWT_SECRET
+cp .env.example .env            # add GROQ_API_KEY
 docker compose up --build
 ```
-Frontend http://localhost:5173 · API docs http://localhost:8000/docs. The API image builds the policy vector index at build time.
+
+The app is at http://localhost:5173 and the API docs are at http://localhost:8000/docs. The first build takes a few minutes because it builds the policy index. To get an admin account, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`.
 
 ### Without Docker
 
-```bash
-# backend
-cd clairo-backend
-python -m venv venv && venv\Scripts\activate        # source venv/bin/activate on Mac/Linux
-pip install -r requirements-dev.txt
-cp .env.example .env                                  # GROQ_API_KEY, optional INSFORGE_DATABASE_URL (SQLite otherwise)
-python run_ingest.py                                  # build the policy index (once)
-uvicorn app.main:app --reload                         # migrations + worker start automatically
+Use Python 3.11.
 
-# frontend
-cd clairo-frontend/clairo-frontend && npm install && npm run dev     # http://localhost:5173
+```bash
+cd clairo-backend
+python -m venv venv && source venv/bin/activate      # Windows: venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env                                 # add GROQ_API_KEY
+python run_ingest.py                                 # builds the policy index, a few minutes
+uvicorn app.main:app --reload                        # also runs migrations and the worker
 ```
 
-InsForge Postgres (optional): `npx @insforge/cli login`, `link`, then `npx @insforge/cli db connection-string` → `INSFORGE_DATABASE_URL`.
+In a second terminal:
+
+```bash
+cd clairo-frontend/clairo-frontend
+npm install
+npm run dev                                          # http://localhost:5173
+```
+
+It uses a SQLite file unless you set `INSFORGE_DATABASE_URL`. To get an InsForge connection string, run `npx @insforge/cli login`, then `link`, then `npx @insforge/cli db connection-string`.
 
 ### Tests
 
 ```bash
 cd clairo-backend
-pytest -q                                   # SQLite (throwaway file)
-TEST_DATABASE_URL=postgresql://user:pw@localhost/clairo_test pytest -q   # real Postgres
+pytest -q
+TEST_DATABASE_URL=postgresql://user:pw@localhost/clairo_test pytest -q
 ruff check .
 ```
-Covered: auth & RBAC, tenant isolation, upload validation (wrong type/magic bytes/oversize/traversal filename), the full upload→analyze→appeal→audit flow, retry/backoff and permanent failure, stale-job recovery, cache TTL/eviction/Redis-outage fallback, migrations (idempotency, legacy data, model drift, downgrade), metrics label cardinality, per-user rate limiting. The LLM is always mocked, so the suite is deterministic and free.
+
+GitHub Actions runs all 161 tests on both SQLite and PostgreSQL on every push, then lints and builds the frontend and builds both Docker images. The language model is mocked, so the tests need no API key and don't measure the quality of its writing.
 
 ## API
 
-All endpoints except `/auth/*`, `/health` and `/` need `Authorization: Bearer <token>`. Interactive docs at `/docs`.
+Everything except `/`, `/health`, `/auth/register` and `/auth/login` needs `Authorization: Bearer <token>`. The full reference is at `/docs`.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/auth/register`, `/auth/login` | returns `{access_token, user}` |
+| POST | `/auth/register`, `/auth/login` | returns a token and the user |
 | GET | `/auth/me` | current user |
-| POST | `/claims` | multipart PDF → `202 {claim_id, job_id}`; analysis runs in the background |
-| GET | `/claims` | `q, payer, classification, status, risk, sort_by, order, limit, offset` → `{items,total,…}` |
-| GET | `/claims/{id}` | detail incl. risk history, appeals + citations, documents |
-| POST | `/claims/{id}/analyze` · `/claims/{id}/appeal` | `202 {job_id}`; owner or admin |
-| GET | `/claims/{id}/audit` | event history |
-| GET | `/jobs/{id}` | `queued → running → succeeded / failed` |
-| GET | `/policies` · `/policies/search?q=` | policy library / semantic search |
-| GET | `/audit-logs` | admin: filter by action/user, paginated |
-| GET | `/analytics/{summary,by-payer,by-cpt,by-classification,by-month}` | scoped to the caller |
-| POST | `/analytics/seed` | admin JWT or `X-Admin-Key`; only touches shared demo claims |
-| POST | `/risk/score-claim` · `/risk/score-queue` | stateless scoring (queue capped at 25) |
-| GET | `/rag/retrieve` | stateless policy retrieval |
-| POST | `/appeal/generate-from-claim` · `/export/export-pdf` · `/export/viability` | stateless helpers |
-| POST | `/api/prior-auth-check` · `/api/prior-auth-check-documents` | prior-auth pre-check |
-| POST | `/voice/process` | audio → intent → result |
-| GET/POST | `/insforge/status`, `/live-claims`, `/agent-run` | live DB view + agent query |
-| GET | `/health` · `/metrics` | `/metrics` is admin-only (JWT or `X-Admin-Key`) |
+| POST | `/claims` | PDF upload. Returns `202` with a claim ID and job ID |
+| GET | `/claims` | search, filter, sort and paginate |
+| GET, PATCH | `/claims/{id}` | read a claim, or correct its extracted fields |
+| POST | `/claims/{id}/analyze`, `/claims/{id}/appeal` | starts a job. Owner or admin only |
+| GET | `/claims/{id}/audit` | claim activity |
+| GET | `/jobs/{id}` | `queued`, `running`, `succeeded` or `failed` |
+| GET | `/policies`, `/policies/search?q=` | list or search policies |
+| GET | `/analytics/summary`, `/by-payer`, `/by-cpt`, `/by-classification`, `/by-month` | your claims plus the demo data |
+| POST | `/analytics/seed` | admin. Resets the demo claims only |
+| POST | `/risk/score-claim`, `/risk/score-queue` | score without saving. Up to 25 claims in a queue |
+| GET | `/rag/retrieve` | policy sections for a claim |
+| POST | `/appeal/generate-from-claim`, `/export/export-pdf`, `/export/viability` | draft, export or rate an appeal without saving |
+| POST | `/api/prior-auth-check`, `/api/prior-auth-check-documents` | prior authorization check |
+| POST | `/voice/process` | spoken request |
+| GET, POST | `/insforge/status`, `/insforge/live-claims`, `/insforge/agent-run` | database status, latest claims, questions about your claims |
+| GET | `/audit-logs`, `/metrics` | admin |
 
-Rate limits (per user, or per IP when anonymous): 120/min default; upload, appeal and analysis 10/min; login 10/min; registration 5/min; seed 3/min; queue scoring 5/min. Exceeding returns `429` with `Retry-After`.
+The default limit is 120 requests a minute. Searches, logins, sign-ups and anything that calls the language model have lower limits, between 3 and 30. Going over returns a `429`.
 
 ## MCP server
 
-`clairo-backend/mcp_server.py` exposes 7 tools (`score_claim`, `generate_appeal`, `retrieve_policy`, `check_appeal_viability`, `get_analytics_summary`, `insforge_query`, `run_full_pipeline`) over stdio so MCP clients (Claude, Cursor, …) can drive the workflow.
+`clairo-backend/mcp_server.py` gives MCP clients seven tools over stdio: `score_claim`, `generate_appeal`, `retrieve_policy`, `check_appeal_viability`, `get_analytics_summary`, `insforge_query` and `run_full_pipeline`.
 
 ```bash
 cd clairo-backend
-export CLAIRO_API_BASE_URL=http://127.0.0.1:8000     # default: the deployed API
-export CLAIRO_API_TOKEN=<access token from POST /auth/login>   # the API requires auth
+export CLAIRO_API_BASE_URL=http://127.0.0.1:8000     # the deployed API if unset
+export CLAIRO_API_TOKEN=<token from POST /auth/login>
 npx @modelcontextprotocol/inspector python mcp_server.py
 ```
 
 ## Configuration
 
-| Variable | Where | Purpose |
-|---|---|---|
-| `GROQ_API_KEY` | API | LLM + Whisper (**required**) |
-| `INSFORGE_DATABASE_URL` / `DATABASE_URL` | API | Postgres; SQLite file if unset |
-| `JWT_SECRET` | API | token signing — **set it in production** (an ephemeral one is generated otherwise and every restart logs everyone out) |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | API | create/refresh the admin account at startup |
-| `ADMIN_API_KEY` | API | optional header key for ops scripts (`/metrics`, `/analytics/seed`) |
-| `REDIS_URL` | API | optional shared cache + rate limits |
-| `CORS_ORIGINS` | API | extra allowed frontend origins (`*.vercel.app` etc. already allowed) |
-| `GROQ_CHAT_MODEL` | API | override the chat model without a deploy |
-| `WORKER_ENABLED`, `AUTO_MIGRATE`, `ALLOW_REGISTRATION`, `LOG_LEVEL`, `LOG_JSON`, `JWT_EXPIRE_MINUTES` | API | operational toggles |
-| `VITE_API_URL` | frontend build | API base URL (**never put secrets in `VITE_*`** — they ship in the bundle) |
+| Variable | Purpose |
+|---|---|
+| `GROQ_API_KEY` | required for every AI feature |
+| `INSFORGE_DATABASE_URL` or `DATABASE_URL` | PostgreSQL. SQLite if unset |
+| `JWT_SECRET` | signs logins. Set it in production, or every restart signs everyone out |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | creates the admin account at startup |
+| `ADMIN_API_KEY` | lets scripts call `/metrics` and `/analytics/seed` |
+| `REDIS_URL` | shared cache and rate limits |
+| `CORS_ORIGINS` | more allowed frontend addresses. Vercel, Netlify, Render and Railway domains already work |
+| `GROQ_CHAT_MODEL` | use a different chat model |
+| `WORKER_ENABLED`, `AUTO_MIGRATE`, `ALLOW_REGISTRATION`, `LOG_LEVEL`, `LOG_JSON`, `JWT_EXPIRE_MINUTES` | see `.env.example` |
+| `VITE_API_URL` | API address, set when building the frontend. `VITE_*` values are public, so never put a secret in one |
 
-## CI/CD
+## Deploying
 
-`.github/workflows/ci.yml`: on every push/PR — backend lint + tests on **SQLite and a real Postgres service container**, frontend lint + build, Docker image builds and compose validation. On `main`, after everything is green, an optional **deploy** job runs when these repo secrets exist:
+For the API, create a Render web service from this repo with the root folder `clairo-backend`. Use the settings in `render.yaml`, then fill in `GROQ_API_KEY`, `INSFORGE_DATABASE_URL`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
-- `RENDER_DEPLOY_HOOK_URL` (Render → service → Settings → Deploy Hook) — triggers the API deploy, then polls `/health` until it's up
-- `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` — deploys the frontend
+For the frontend, create a Vercel project with the root folder `clairo-frontend/clairo-frontend` and set `VITE_API_URL` to the API address.
 
-Optional repo variable `BACKEND_URL` overrides the health-check URL.
+GitHub Actions can also deploy after the checks pass on `main`. It needs the repo secret `RENDER_DEPLOY_HOOK_URL` for the API, and `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` for the frontend. Without them it skips that step.
 
-### Deploying by hand
+## Known limits
 
-**Render (API):** New → Web Service → this repo, root `clairo-backend` (`render.yaml` is picked up). Set `GROQ_API_KEY`, `INSFORGE_DATABASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`; `JWT_SECRET` is generated. Migrations run on boot.
-**Vercel (frontend):** root `clairo-frontend/clairo-frontend`, `VITE_API_URL=<api url>`.
+- It is not HIPAA compliant. Don't upload real patient data.
+- Scanned PDFs aren't supported because there is no OCR. They fail with a clear message.
+- The appeal strength rating is a rule of thumb. CLAIRO has no data on which appeals won.
+- Uploaded PDFs are stored on local disk, so the API and worker have to share a volume.
+- A login stays valid until it expires. There is no way to revoke one early.
 
-## Known limitations
+## Policies in the index
 
-- Free-tier cold starts; the in-process worker shares the web instance's CPU/RAM (move to the Compose-style dedicated worker for real load).
-- Uploaded PDFs live on local disk: API and worker must share a volume (Compose does). Multi-host scaling needs object storage (S3/R2).
-- Scanned/image-only PDFs aren't OCR'd — they fail with a clear message.
-- Tokens are not revocable before expiry (no refresh/denylist yet); `JWT_EXPIRE_MINUTES` bounds exposure.
-- Analytics' "practice denial rate" is an illustrative constant — true rates need submitted-claim volume, which isn't tracked.
-- Not HIPAA-compliant: don't load real patient data without a compliance review (encryption at rest, BAAs, retention policy).
+The 22 PDFs come from UHC, Aetna, BCBS of Texas, Arkansas BCBS, Excellus BCBS, Cigna, eviCore, Medicare, CHPW, Centene/Health Net, Molina, Kaiser Permanente, Carelon, Humana and Florida Medicaid. To add one, put the PDF in `clairo-backend/app/data/policies/`, add a line to `run_ingest.py` and run it again.
 
-## Project structure
+## Project layout
 
 ```
 clairo-backend/
-  app/
-    main.py            app factory, lifespan (migrate → bootstrap admin → sync policy catalog → worker)
-    config.py          typed env configuration
-    models/            SQLAlchemy models (one file per table)
-    schemas/           Pydantic request/response models
-    repositories/      all SQL: users, claims (filters/pagination), audit, jobs (SKIP LOCKED)
-    services/          claim pipeline, auth, audit, analytics, LLM services
-    routes/            thin HTTP layer
-    security/          hashing, JWT, auth dependencies
-    jobs/              worker + handlers
-    rag/               ingest, embedder, retriever, vector store
-    cache.py · limiter.py · observability.py
-  alembic/versions/    0001 baseline (idempotent) · 0002 production schema
-  tests/               120 tests · scripts/benchmark_cache.py · mcp_server.py
+  app/routes/          HTTP endpoints
+  app/services/        claims, risk, appeals, prior auth, analytics, PDF export
+  app/repositories/    database queries
+  app/models/          one file per table
+  app/jobs/            background worker
+  app/rag/             policy index and search
+  app/security/        passwords, tokens, access checks
+  alembic/versions/    migrations
+  tests/
+  mcp_server.py
 clairo-frontend/clairo-frontend/src/
-  auth/                AuthContext, AuthScreen
-  components/          ClaimsDashboard, PolicyLibrary, AuditLogPanel, intake/appeal/prior-auth/analytics panels
-.github/workflows/ci.yml · docker-compose.yml
 ```
-
-## Supported payers & policies
-
-UHC · Aetna · BCBS (TX, Arkansas, Excellus) · Cigna / ASH / eviCore · Medicare LCD · CHPW · Centene/Health Net · Molina · Kaiser · Carelon · Humana · Florida Medicaid — 20+ policy PDFs in `clairo-backend/app/data/policies/`. To add one: drop the PDF there, add a line to `run_ingest.py`, rerun it.

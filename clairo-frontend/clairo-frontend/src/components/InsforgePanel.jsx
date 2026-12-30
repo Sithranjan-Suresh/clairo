@@ -39,7 +39,7 @@ function StatCard({ label, value, sub, color }) {
       borderRadius: 12, padding: "16px 20px", flex: 1, minWidth: 120,
     }}>
       <div style={{ fontSize: 22, fontWeight: 700, color: color ?? "var(--text)", fontVariantNumeric: "tabular-nums" }}>
-        {value ?? "—"}
+        {value ?? "-"}
       </div>
       <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>{label}</div>
       {sub && <div style={{ fontSize: 10, color: "var(--text-muted)", marginTop: 2, opacity: 0.7 }}>{sub}</div>}
@@ -66,7 +66,7 @@ export default function InsforgePanel() {
   const loadStatus = useCallback(async () => {
     setLS(true);
     try { setStatus(await apiFetch("/insforge/status")); }
-    catch (e) { console.error(e); }
+    catch (e) { setCE(e.message); }
     finally { setLS(false); }
   }, []);
 
@@ -113,10 +113,10 @@ export default function InsforgePanel() {
         </div>
         <div>
           <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "var(--text)" }}>
-            InsForge Live Database
+            Claims database
           </h2>
           <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-            Real-time claim feed from InsForge Postgres — the agent-native backend powering CLAIRO
+            The latest claims you can see, read straight from the database
           </p>
         </div>
         <button
@@ -141,7 +141,7 @@ export default function InsforgePanel() {
       }}>
         <Activity size={14} color={isInsforge ? "#6366f1" : "#f59e0b"} />
         <span style={{ fontSize: 12, fontWeight: 600, color: isInsforge ? "#818cf8" : "#fbbf24" }}>
-          {status ? status.backend : "Connecting…"}
+          {status ? status.backend : loadingStatus ? "Connecting…" : "Not connected"}
         </span>
         {status?.query_latency_ms != null && (
           <span style={{ fontSize: 11, color: "var(--text-muted)", marginLeft: 4 }}>
@@ -164,10 +164,10 @@ export default function InsforgePanel() {
 
       {/* ── Live Stats ── */}
       <div style={{ display: "flex", gap: 12, marginBottom: 28, flexWrap: "wrap" }}>
-        <StatCard label="Total Claims" value={stats?.total_claims ?? "—"} />
-        <StatCard label="High Risk" value={stats?.high_risk_claims ?? "—"} color="var(--color-high)" />
-        <StatCard label="Appeals Generated" value={stats?.appeals_generated ?? "—"} color="var(--color-low)" />
-        <StatCard label="Appeal Rate" value={stats ? `${stats.appeal_rate_pct}%` : "—"} color="var(--color-info)" />
+        <StatCard label="Total Claims" value={stats?.total_claims ?? "-"} />
+        <StatCard label="High Risk" value={stats?.high_risk_claims ?? "-"} color="var(--color-high)" />
+        <StatCard label="Appeals Generated" value={stats?.appeals_generated ?? "-"} color="var(--color-low)" />
+        <StatCard label="Appeal Rate" value={stats ? `${stats.appeal_rate_pct}%` : "-"} color="var(--color-info)" />
       </div>
 
       {/* ── Agent Query ── */}
@@ -178,7 +178,7 @@ export default function InsforgePanel() {
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
           <Bot size={15} color="#6366f1" />
           <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>
-            InsForge Agent Query
+            Ask about your claims
           </span>
           <span style={{
             fontSize: 10, color: "#818cf8", background: "rgba(99,102,241,0.12)",
@@ -186,15 +186,15 @@ export default function InsforgePanel() {
           }}>LIVE DB</span>
         </div>
         <p style={{ margin: "0 0 12px", fontSize: 12, color: "var(--text-muted)" }}>
-          Ask the autonomous agent a question. It queries InsForge Postgres for live context,
-          then synthesizes denial intelligence using CLAIRO's AI layer.
+          Your question goes to the AI model along with your claim counts, denials by payer,
+          and your five riskiest claims.
         </p>
         <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
           <input
             value={agentQuery}
             onChange={e => setAgentQuery(e.target.value)}
             onKeyDown={e => e.key === "Enter" && runAgent()}
-            placeholder="e.g. What are the highest-risk UHC claims? How many appeals have been filed?"
+            placeholder="e.g. What are the highest-risk UHC claims? How many appeals have been drafted?"
             style={{
               flex: 1, background: "var(--surface2)", border: "1px solid var(--border)",
               borderRadius: 8, padding: "9px 12px", color: "var(--text)", fontSize: 13,
@@ -227,7 +227,7 @@ export default function InsforgePanel() {
                 <RefreshCw size={13} className="spin" /> Running…
               </>
             ) : (
-              <>Run Agent <ChevronRight size={13} /></>
+              <>Ask <ChevronRight size={13} /></>
             )}
           </button>
         </div>
@@ -255,7 +255,7 @@ export default function InsforgePanel() {
         {agentResult && (
           <div style={{ marginTop: 16, borderTop: "1px solid var(--border)", paddingTop: 16 }}>
             <div style={{ fontSize: 11, color: "#818cf8", marginBottom: 10, fontWeight: 600, letterSpacing: "0.05em" }}>
-              AGENT RESPONSE · {agentResult.agent_response?.data_source ?? "InsForge Postgres"}
+              ANSWER · {agentResult.agent_response?.data_source ?? "database"}
             </div>
             <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--text)", lineHeight: 1.6 }}>
               {agentResult.agent_response?.summary}
@@ -294,10 +294,10 @@ export default function InsforgePanel() {
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
           <Zap size={14} color="#f59e0b" />
           <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>
-            Live Claim Feed
+            Latest claims
           </span>
           <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-            · {claims.length} most recent records from InsForge Postgres
+            · {claims.length} most recent
           </span>
         </div>
 
@@ -309,7 +309,7 @@ export default function InsforgePanel() {
 
         {loadingClaims && !claims.length ? (
           <div style={{ color: "var(--text-muted)", fontSize: 13, padding: "20px 0" }}>
-            Querying InsForge Postgres…
+            Loading claims…
           </div>
         ) : claims.length === 0 ? (
           <div style={{
@@ -321,7 +321,7 @@ export default function InsforgePanel() {
               No claims in database yet.
             </p>
             <p style={{ margin: "6px 0 0", color: "var(--text-muted)", fontSize: 12, opacity: 0.7 }}>
-              Upload a denial PDF on the CLΔIRO tab, or go to Analytics → Seed Demo Data.
+              Upload a denial PDF on the CLΔIRO tab to add one.
             </p>
           </div>
         ) : (
@@ -351,13 +351,13 @@ export default function InsforgePanel() {
                     <td style={{ padding: "9px 10px", color: "var(--text-muted)" }}>{c.patient_id}</td>
                     <td style={{ padding: "9px 10px", color: "var(--text-muted)", fontFamily: "monospace" }}>{c.cpt_codes}</td>
                     <td style={{ padding: "9px 10px", color: "var(--text-muted)" }}>
-                      {(c.classification ?? "—").replace(/_/g, " ")}
+                      {(c.classification ?? "-").replace(/_/g, " ")}
                     </td>
                     <td style={{ padding: "9px 10px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <RiskBadge level={c.risk_level} />
                         <span style={{ fontSize: 11, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
-                          {c.risk_score != null ? Math.round(c.risk_score) : "—"}
+                          {c.risk_score != null ? Math.round(c.risk_score) : "-"}
                         </span>
                       </div>
                     </td>

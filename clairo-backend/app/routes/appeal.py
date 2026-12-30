@@ -15,7 +15,7 @@ def generate(request: Request):
         "payer": "UHC",
         "patient_id": "P12345",
         "cpt_codes": ["29881"],
-        "denial_reason": "Medical necessity was not established — documentation did not show two failed conservative treatments prior to surgery.",
+        "denial_reason": "Medical necessity was not established. Documentation did not show two failed conservative treatments prior to surgery.",
         "billed_amount": "$4200",
         "denied_amount": "$4200",
         "service_date": "2026-05-10"
@@ -29,7 +29,7 @@ def generate(request: Request):
         top_k=3,
         classification=classification,
         cpt="29881",
-        denial_reason="Medical necessity was not established — documentation did not show two failed conservative treatments prior to surgery."
+        denial_reason="Medical necessity was not established. Documentation did not show two failed conservative treatments prior to surgery."
     )
 
     result = generate_appeal(

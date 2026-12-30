@@ -46,7 +46,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="generate_appeal",
-            description="Generate a formal, citation-backed insurance appeal letter from a structured claim and denial classification. Returns a complete appeal letter with confidence score.",
+            description="Draft an insurance appeal letter from a structured claim and its denial category, citing matching payer policy. Returns the letter with a confidence score.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -64,7 +64,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="retrieve_policy",
-            description="Retrieve relevant payer policy sections for a denied procedure. Uses semantic search over real payer policy documents to find the most relevant coverage criteria.",
+            description="Retrieve relevant payer policy sections for a denied procedure. Searches 22 indexed policy documents, starting with the claim's own payer.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -90,7 +90,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="check_appeal_viability",
-            description="Check the viability of an insurance appeal before submitting. Returns High/Medium/Low viability rating and expected recovery probability.",
+            description="Check the viability of an insurance appeal before submitting. Returns a Strong/Moderate/Weak rating, a 0-100 score, and the reasons behind it. This is a rule of thumb, not a predicted win rate.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -112,7 +112,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="get_analytics_summary",
-            description="Get practice-level denial analytics including total denials processed, appeal rate, average risk score, denied revenue, and benchmark comparison against industry averages.",
+            description="Get practice-level denial analytics including total denials processed, appeal rate, average risk score, and total denied dollars.",
             inputSchema={
                 "type": "object",
                 "properties": {},
@@ -121,7 +121,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="insforge_query",
-            description="Query CLAIRO's InsForge Postgres database for live denial statistics and claim history. Returns real-time counts, risk breakdowns, and recent claim records directly from the InsForge-powered backend. Use this to give agents historical context before running risk scoring or appeal generation.",
+            description="Ask a question about the denial claims stored in CLAIRO's database. Answers from claim counts, denials by payer, appeals drafted, and the five highest-risk claims.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -131,7 +131,7 @@ async def list_tools() -> list[Tool]:
                     },
                     "payer": {
                         "type": "string",
-                        "description": "Optional: filter InsForge data to a specific payer (UHC, Aetna, BCBS, Cigna, Humana)"
+                        "description": "Optional: limit the data to one payer (UHC, Aetna, BCBS, Cigna, Humana)"
                     },
                     "cpt_codes": {
                         "type": "array",
@@ -144,7 +144,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="run_full_pipeline",
-            description="Run the complete CLAIRO denial-to-appeal pipeline autonomously. Given a structured claim, this tool orchestrates policy retrieval, appeal generation, viability scoring, and returns everything needed for submission.",
+            description="Take a structured claim from denial to draft appeal in one call: finds the matching policy sections, drafts the appeal letter, and rates its viability. A person should review the letter before it is sent.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -310,6 +310,3 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-# Note: The BASE_URL above points to CLAIRO's FastAPI backend, which uses
-# InsForge Postgres as its persistent data layer. The insforge_query tool
-# below gives agents direct access to live InsForge DB stats and claim data.

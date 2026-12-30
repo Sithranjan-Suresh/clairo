@@ -30,7 +30,7 @@
 
 /* ── user menu ────────────────────────────────────── */
 .user-menu {
-  position: fixed; top: 14px; right: 14px; z-index: 50; display: flex; align-items: center;
+  position: absolute; top: 14px; right: 14px; z-index: 50; display: flex; align-items: center;
   gap: 10px; padding: 6px 12px; border-radius: 999px; font-size: 12px; max-width: calc(100vw - 28px);
 }
 .user-menu__email { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
@@ -89,6 +89,7 @@
   overflow-y: auto; padding: 20px 20px 40px; border-radius: 18px 0 0 18px;
   background: rgba(8, 8, 14, 0.96); display: flex; flex-direction: column; gap: 10px;
 }
+.detail > * { flex: none; }   /* the drawer scrolls; its sections keep their height */
 .detail__head { display: flex; justify-content: space-between; align-items: center; }
 .detail__head h3 { margin: 0; font-size: 18px; }
 .detail__close { background: none; border: 0; color: var(--text); cursor: pointer; padding: 4px; }

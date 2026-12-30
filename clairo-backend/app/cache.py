@@ -1,5 +1,5 @@
 """Small cache abstraction: Redis when REDIS_URL is set, in-process TTL dict
-otherwise. A Redis failure degrades to a cache miss — it never breaks a request.
+otherwise. A Redis failure counts as a cache miss and never breaks a request.
 """
 import functools
 import hashlib

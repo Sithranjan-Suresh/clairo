@@ -1,12 +1,11 @@
 import PriorAuthPanel from "./PriorAuthPanel";
 
-export default function PriorAuthSection({ uploadResult, onGoToIntake, isActive = true }) {
+export default function PriorAuthSection({ uploadResult, onGoToIntake }) {
   return (
     <div className="section-stack section-fade">
       <PriorAuthPanel
         uploadResult={uploadResult}
         onGoToIntake={onGoToIntake}
-        isActive={isActive}
       />
     </div>
   );

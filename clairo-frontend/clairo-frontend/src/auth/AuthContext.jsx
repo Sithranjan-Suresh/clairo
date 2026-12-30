@@ -14,10 +14,20 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (!getToken()) return undefined;
     let cancelled = false;
-    getMe()
-      .then((me) => { if (!cancelled) setUser(me); })
-      .catch(() => { clearToken(); })
-      .finally(() => { if (!cancelled) setChecking(false); });
+    // Free hosting sleeps when idle, so the first call can fail while it wakes.
+    // Only a rejected token (authFetch clears it on 401) should sign anyone out.
+    (async () => {
+      for (let attempt = 0; attempt < 8 && !cancelled && getToken(); attempt += 1) {
+        try {
+          const me = await getMe();
+          if (!cancelled) setUser(me);
+          break;
+        } catch {
+          if (getToken()) await new Promise((r) => setTimeout(r, 4000));
+        }
+      }
+      if (!cancelled) setChecking(false);
+    })();
     return () => { cancelled = true; };
   }, []);
 

@@ -1,22 +1,20 @@
 """
-InsForge Integration Routes
-───────────────────────────
-Exposes endpoints that demonstrate CLAIRO's InsForge-powered backend:
+Routes behind the Database tab. Production runs on InsForge's hosted Postgres.
 
-  GET  /insforge/status        — DB health check + live claim counts from InsForge Postgres
-  GET  /insforge/live-claims   — Latest N denial claims straight from InsForge Postgres
-  POST /insforge/agent-run     — Agent that queries InsForge Postgres for live context and
-                                 synthesizes denial intelligence from it.
+  GET  /insforge/status        database health check and claim counts
+  GET  /insforge/live-claims   the most recent claims
+  POST /insforge/agent-run     answers a question using claim data read for that request
 
 All reads are scoped to the caller: a user sees their own claims plus the shared
 demo data; admins see everything.
 """
 import json
+import logging
 import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -26,9 +24,16 @@ from app.limiter import limiter
 from app.models import DenialClaim, User
 from app.repositories.claims import risk_level, visibility_clause
 from app.security.auth import get_current_user
+from app.services.analytics_service import get_denials_by_payer
 from app.services.groq_services import CHAT_MODEL, client
+from app.services.llm_json import parse_json_object
+from app.services.payers import normalize_payer
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+IS_POSTGRES = DATABASE_URL.startswith("postgresql")
+DB_LABEL = "InsForge Postgres" if IS_POSTGRES else "SQLite (local fallback)"
 
 
 def _scope(user: User) -> list:
@@ -39,8 +44,7 @@ def _scope(user: User) -> list:
 @router.get("/status")
 def insforge_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Confirms InsForge Postgres is reachable and returns live claim stats."""
-    is_insforge = DATABASE_URL.startswith("postgresql")
-    backend = "InsForge Postgres" if is_insforge else "SQLite (local fallback)"
+    is_insforge, backend = IS_POSTGRES, DB_LABEL
     scope = _scope(user)
     try:
         t0 = time.time()
@@ -82,15 +86,15 @@ def insforge_live_claims(
         "claims": [
             {
                 "id": r.id,
-                "payer": r.payer or "—",
-                "patient_id": r.patient_id or "—",
-                "cpt_codes": r.cpt_codes or "—",
-                "classification": r.classification or "—",
+                "payer": r.payer or "-",
+                "patient_id": r.patient_id or "-",
+                "cpt_codes": r.cpt_codes or "-",
+                "classification": r.classification or "-",
                 "risk_score": r.risk_score,
                 "risk_level": risk_level(r.risk_score),
                 "appeal_generated": bool(r.appeal_generated),
-                "service_date": r.service_date or "—",
-                "created_at": r.created_at or "—",
+                "service_date": r.service_date or "-",
+                "created_at": r.created_at or "-",
             }
             for r in rows
         ],
@@ -99,7 +103,7 @@ def insforge_live_claims(
 
 
 class AgentRunRequest(BaseModel):
-    query: str
+    query: str = Field(min_length=1, max_length=1000)
     payer: Optional[str] = None
     cpt_codes: Optional[list[str]] = None
 
@@ -116,14 +120,24 @@ def insforge_agent_run(
     scope = _scope(user)
     total_claims = db.scalar(select(func.count(DenialClaim.id)).where(*scope)) or 0
 
+    appeals = db.scalar(
+        select(func.count(DenialClaim.id)).where(DenialClaim.appeal_generated == 1, *scope)
+    ) or 0
+    by_payer = get_denials_by_payer(db, user)
+
     payer_filter = payload.payer
     payer_stats = None
+    payer_clause = []
     if payer_filter:
+        # Letters spell payers in full ("UnitedHealthcare"), the picker uses "UHC".
+        wanted = normalize_payer(payer_filter)
+        names = [p["payer"] for p in by_payer if p["payer"] and normalize_payer(p["payer"]) == wanted]
+        payer_clause = [DenialClaim.payer.in_(names)]
         count = db.scalar(
-            select(func.count(DenialClaim.id)).where(DenialClaim.payer == payer_filter, *scope)
+            select(func.count(DenialClaim.id)).where(*payer_clause, *scope)
         ) or 0
         avg_risk = db.scalar(
-            select(func.avg(DenialClaim.risk_score)).where(DenialClaim.payer == payer_filter, *scope)
+            select(func.avg(DenialClaim.risk_score)).where(*payer_clause, *scope)
         )
         payer_stats = {
             "payer": payer_filter,
@@ -131,10 +145,10 @@ def insforge_agent_run(
             "avg_risk_score": round(float(avg_risk), 1) if avg_risk else None,
         }
 
-    q = select(DenialClaim).where(DenialClaim.risk_score >= 70, *scope)
-    if payer_filter:
-        q = q.where(DenialClaim.payer == payer_filter)
-    recent_high_risk = db.scalars(q.order_by(DenialClaim.id.desc()).limit(5)).all()
+    high_risk = db.scalars(
+        select(DenialClaim).where(DenialClaim.risk_score >= 70, *payer_clause, *scope)
+        .order_by(DenialClaim.risk_score.desc(), DenialClaim.id.desc()).limit(5)
+    ).all()
 
     high_risk_context = [
         {
@@ -142,38 +156,38 @@ def insforge_agent_run(
             "classification": r.classification, "risk_score": r.risk_score,
             "denial_reason": r.denial_reason,
         }
-        for r in recent_high_risk
+        for r in high_risk
     ]
 
     db_context_str = json.dumps({
-        "total_claims_in_insforge_db": total_claims,
+        "total_claims": total_claims,
+        "appeals_generated": appeals,
+        "denials_by_payer": by_payer[:15],
         "payer_stats": payer_stats,
-        "recent_high_risk_claims": high_risk_context,
+        "highest_risk_claims": high_risk_context,
         "cpt_codes_of_interest": payload.cpt_codes,
     }, indent=2)
 
-    prompt = f"""You are CLAIRO's autonomous denial intelligence agent.
-You have live access to InsForge Postgres (CLAIRO's cloud database) and you've
-just queried it for context. Use that data to answer the user's question.
+    prompt = f"""You answer questions about a medical practice's insurance denials.
+The data below was just read from CLAIRO's database. Use only that data.
 
 USER QUERY: {payload.query}
 
-LIVE DATA FROM INSFORGE POSTGRES:
+LIVE DATA:
 {db_context_str}
 
 Instructions:
-- Answer the user's question using the live InsForge data
+- If the data does not contain the answer, say so instead of guessing
 - Be specific: cite claim counts, risk scores, and payer names from the data
-- If the data is sparse (few claims), say so and explain what it will show at scale
+- If the data is sparse (few claims), say so and do not generalize from it
 - End with one concrete action recommendation for the practice
-- Keep your response under 300 words, structured, professional
+- Write plainly, in under 300 words. Do not use em dashes
 
 Return ONLY valid JSON:
 {{
-  "summary": "<2-3 sentence direct answer citing the InsForge data>",
+  "summary": "<2-3 sentence direct answer citing the data>",
   "key_findings": ["<finding 1>", "<finding 2>", "<finding 3>"],
-  "recommendation": "<one concrete action>",
-  "data_source": "InsForge Postgres — live query"
+  "recommendation": "<one concrete action>"
 }}"""
 
     try:
@@ -183,20 +197,19 @@ Return ONLY valid JSON:
             messages=[{"role": "user", "content": prompt}],
             temperature=0.2,
         )
-        raw = response.choices[0].message.content.strip()
+        raw = (response.choices[0].message.content or "").strip()
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Agent synthesis failed: {exc}") from exc
+        logger.exception("agent synthesis failed")
+        raise HTTPException(
+            status_code=502, detail="The AI service is temporarily unavailable. Please try again."
+        ) from exc
 
-    raw = raw.replace("```json", "").replace("```", "").strip()
-    try:
-        agent_output = json.loads(raw)
-    except Exception:
-        agent_output = {
-            "summary": raw[:400],
-            "key_findings": [],
-            "recommendation": "",
-            "data_source": "InsForge Postgres — live query",
-        }
+    agent_output = parse_json_object(raw) or {
+        "summary": raw[:400].replace("\u2014", "-"), "key_findings": [], "recommendation": "",
+    }
+    findings = agent_output.get("key_findings") or []
+    agent_output["key_findings"] = [str(f) for f in (findings if isinstance(findings, list) else [findings])]
+    agent_output["data_source"] = DB_LABEL
 
     return {
         "query": payload.query,

@@ -5,7 +5,7 @@ from app.services.risk_service import score_claim
 
 router = APIRouter()
 
-MAX_QUEUE_SIZE = 25  # each claim triggers its own Groq call — cap batch cost
+MAX_QUEUE_SIZE = 25  # each claim makes its own Groq call, so cap the cost
 
 
 # ─────────────────────────────────────────

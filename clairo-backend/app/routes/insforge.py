@@ -1,5 +1,6 @@
 """
-Routes behind the Database tab. Production runs on InsForge's hosted Postgres.
+Routes behind the Database tab. The paths keep the name of
+CLAIRO's first database host, because the frontend and MCP server call them.
 
   GET  /insforge/status        database health check and claim counts
   GET  /insforge/live-claims   the most recent claims
@@ -33,7 +34,7 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 IS_POSTGRES = DATABASE_URL.startswith("postgresql")
-DB_LABEL = "InsForge Postgres" if IS_POSTGRES else "SQLite (local fallback)"
+DB_LABEL = "PostgreSQL" if IS_POSTGRES else "SQLite (local fallback)"
 
 
 def _scope(user: User) -> list:
@@ -43,7 +44,7 @@ def _scope(user: User) -> list:
 
 @router.get("/status")
 def insforge_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """Confirms InsForge Postgres is reachable and returns live claim stats."""
+    """Confirms the database is reachable and returns live claim stats."""
     is_insforge, backend = IS_POSTGRES, DB_LABEL
     scope = _scope(user)
     try:
@@ -77,7 +78,7 @@ def insforge_status(db: Session = Depends(get_db), user: User = Depends(get_curr
 def insforge_live_claims(
     limit: int = 20, db: Session = Depends(get_db), user: User = Depends(get_current_user),
 ):
-    """Most recent claims, newest first (the live feed in the InsForge tab)."""
+    """Most recent claims, newest first (the live feed in the Database tab)."""
     rows = db.scalars(
         select(DenialClaim).where(*_scope(user)).order_by(DenialClaim.id.desc())
         .limit(max(1, min(limit, 100)))
@@ -116,7 +117,7 @@ def insforge_agent_run(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Query InsForge for live context, then have the LLM answer from it."""
+    """Read claim data from the database, then have the LLM answer from it."""
     scope = _scope(user)
     total_claims = db.scalar(select(func.count(DenialClaim.id)).where(*scope)) or 0
 

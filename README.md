@@ -79,7 +79,7 @@ With Redis, each cached lookup also costs a network round trip. If Redis goes do
 |---|---|
 | Frontend | React 19, Vite, Tailwind 4, Recharts, Three.js |
 | API | FastAPI, SQLAlchemy 2, Pydantic 2, slowapi |
-| Data | PostgreSQL (hosted by [InsForge](https://insforge.dev), with SQLite for local use), Alembic, ChromaDB |
+| Data | PostgreSQL, or SQLite for local use, Alembic, ChromaDB |
 | AI | Groq: `openai/gpt-oss-120b` for text, Whisper large-v3 for voice. MiniLM-L6-v2 on ONNX for search |
 | Hosting | Render, Vercel, Docker Compose |
 | Checks | pytest, ruff, ESLint, GitHub Actions |
@@ -116,7 +116,7 @@ npm install
 npm run dev                                          # http://localhost:5173
 ```
 
-It uses a SQLite file unless you set `INSFORGE_DATABASE_URL`. To get an InsForge connection string, run `npx @insforge/cli login`, then `link`, then `npx @insforge/cli db connection-string`.
+It uses a SQLite file unless you set `DATABASE_URL` to a PostgreSQL connection string. Any PostgreSQL host works, such as [Neon](https://neon.com).
 
 ### Tests
 
@@ -172,7 +172,7 @@ npx @modelcontextprotocol/inspector python mcp_server.py
 | Variable | Purpose |
 |---|---|
 | `GROQ_API_KEY` | required for every AI feature |
-| `INSFORGE_DATABASE_URL` or `DATABASE_URL` | PostgreSQL. SQLite if unset |
+| `DATABASE_URL` | PostgreSQL. SQLite if unset. The older name `INSFORGE_DATABASE_URL` still works |
 | `JWT_SECRET` | signs logins. Set it in production, or every restart signs everyone out |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | creates the admin account at startup |
 | `ADMIN_API_KEY` | lets scripts call `/metrics` and `/analytics/seed` |
@@ -184,7 +184,7 @@ npx @modelcontextprotocol/inspector python mcp_server.py
 
 ## Deploying
 
-For the API, create a Render web service from this repo with the root folder `clairo-backend`. Use the settings in `render.yaml`, then fill in `GROQ_API_KEY`, `INSFORGE_DATABASE_URL`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+For the API, create a Render web service from this repo with the root folder `clairo-backend`. Use the settings in `render.yaml`, then fill in `GROQ_API_KEY`, `DATABASE_URL`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
 For the frontend, create a Vercel project with the root folder `clairo-frontend/clairo-frontend` and set `VITE_API_URL` to the API address.
 

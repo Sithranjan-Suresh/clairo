@@ -33,7 +33,7 @@ mcp==1.27.1
 pypdf==6.13.2
 slowapi==0.1.10
 
-# InsForge Postgres driver
+# Postgres driver
 psycopg2-binary==2.9.9
 
 # production architecture

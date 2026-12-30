@@ -150,7 +150,7 @@ export default function InsforgePanel() {
         )}
         {!isInsforge && status && (
           <span style={{ fontSize: 11, color: "var(--text-muted)", marginLeft: 4 }}>
-            · Set INSFORGE_DATABASE_URL in .env to connect InsForge Postgres
+            · Set DATABASE_URL to use PostgreSQL
           </span>
         )}
         {status?.status === "healthy" && (

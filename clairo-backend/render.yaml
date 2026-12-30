@@ -13,7 +13,7 @@ services:
     envVars:
       - key: GROQ_API_KEY
         sync: false
-      - key: INSFORGE_DATABASE_URL
+      - key: DATABASE_URL
         sync: false
       # Signs login tokens. Generated once by Render; rotating it logs everyone out.
       - key: JWT_SECRET

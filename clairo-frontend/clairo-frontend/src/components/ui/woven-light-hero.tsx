@@ -78,7 +78,7 @@ export function WovenLightHero({ onExplore }: WovenLightHeroProps) {
               <div className="mt-2 flex w-full max-w-4xl flex-wrap items-center justify-center rounded-full border border-white/10 bg-black/40 px-4 py-2 text-center backdrop-blur-sm">
                 <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
                   {[
-                    "PostgreSQL on InsForge",
+                    "PostgreSQL job queue",
                     "Searches 22 payer policies",
                     "7 MCP tools",
                   ].map((label, idx) => (

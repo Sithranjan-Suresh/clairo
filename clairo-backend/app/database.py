@@ -3,7 +3,7 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.config import DATABASE_URL, IS_POSTGRES
 
-# CLAIRO runs on InsForge-managed Postgres in production and falls back to a
+# CLAIRO runs on hosted Postgres in production and falls back to a
 # local SQLite file for development/tests.
 if IS_POSTGRES:
     engine = create_engine(

@@ -316,16 +316,16 @@ export function printAppealLetterPdf(letter, meta = {}) {
   win.print();
 }
 
-// ── InsForge ────────────────────────────────────────────────────
+// ── Database ────────────────────────────────────────────────────
 export async function getInsforgeStatus() {
-  return (await request("/insforge/status", {}, "InsForge status failed")).json();
+  return (await request("/insforge/status", {}, "Could not load the database status")).json();
 }
 export async function getInsforgeLiveClaims(limit = 20) {
-  return (await request(`/insforge/live-claims?limit=${limit}`, {}, "InsForge live claims failed")).json();
+  return (await request(`/insforge/live-claims?limit=${limit}`, {}, "Could not load the latest claims")).json();
 }
 export async function runInsforgeAgent(query, payer = null, cpt_codes = null) {
   const body = { query };
   if (payer) body.payer = payer;
   if (cpt_codes) body.cpt_codes = cpt_codes;
-  return (await request("/insforge/agent-run", json(body), "InsForge agent run failed")).json();
+  return (await request("/insforge/agent-run", json(body), "Could not answer that question")).json();
 }

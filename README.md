@@ -41,11 +41,20 @@ Temporary failures get two more tries, after 5 and 10 seconds. Permanent ones, s
 
 By default the worker is a thread inside the API process. Docker Compose runs it as a separate container.
 
+`scripts/benchmark_queue.py` times how fast separate worker processes empty a queue of 200 jobs on PostgreSQL. Each job is a stand-in that waits half a second, about like an AI call. One worker took 101.5 seconds, four took 25.9 and eight took 13.3 (7.6 times faster). Every job succeeded and none ran twice.
+
 ### Finding the right policy
 
 The index holds 22 policy PDFs, split into overlapping chunks of whole sentences and embedded with MiniLM. A search looks through the claim's own payer first, along with the general policies, then ranks the results by meaning and shared keywords. "UnitedHealthcare", "United Healthcare" and "UHC" all count as the same payer. If a payer has no indexed policy, CLAIRO may use another insurer's, and the prompt tells the model to name that insurer.
 
-I haven't formally evaluated retrieval quality. A spot check of ten claims returned the claim's own payer for all nine whose payer is indexed.
+`scripts/eval_retrieval.py` checks this with 40 made-up denials, each labeled with the one policy PDF that covers it:
+
+| | right policy ranked first | right policy in the top 3 |
+|---|---|---|
+| plain vector search | 31 of 40 (78%) | 34 of 40 (85%) |
+| CLAIRO | 38 of 40 (95%) | 40 of 40 (100%) |
+
+The denials were written for this test, and every one names an insurer in the index. Real letters are messier, so expect lower numbers on them.
 
 ### Accounts and access
 
@@ -53,7 +62,7 @@ Passwords are hashed with bcrypt, and logins use JWTs. Users see their own claim
 
 ### Fitting in 512 MB
 
-The first version used `sentence-transformers`, which loads PyTorch, and it ran out of memory on a 512 MB server. The ONNX build of the same MiniLM model produces the same 384-number vectors without PyTorch. In a Linux container, the API uses about 240 MB after startup and about 370 MB once it has run searches.
+The first version used `sentence-transformers`, which loads PyTorch, and it ran out of memory on a 512 MB server. The ONNX build of the same MiniLM model produces the same 384-number vectors without PyTorch. Loading it and embedding one sentence takes about 223 MB, against about 920 MB for a PyTorch model of the same size. In a Linux container, the API uses about 240 MB after startup and about 370 MB once it has run searches.
 
 ### Speed of policy search
 
